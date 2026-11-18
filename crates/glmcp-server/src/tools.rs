@@ -80,7 +80,11 @@ impl ArmaServer {
         };
         found.ok_or_else(|| {
             let names: Vec<_> = self.instances.iter().map(|c| c.spec.name.as_str()).collect();
-            error(format!("unknown instance {:?}; configured: {}", name.unwrap_or(""), names.join(", ")))
+            error(format!(
+                "unknown instance {:?}; configured: {}",
+                name.unwrap_or(""),
+                names.join(", ")
+            ))
         })
     }
 
@@ -113,7 +117,9 @@ impl ArmaServer {
         })
     }
 
-    #[tool(description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, and the game version. info is null when the game is at the main menu (no mission or editor loaded).")]
+    #[tool(
+        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, and the game version. info is null when the game is at the main menu (no mission or editor loaded)."
+    )]
     pub async fn get_game_info(
         &self,
         Parameters(p): Parameters<InstanceParams>,
@@ -128,7 +134,9 @@ impl ArmaServer {
         })
     }
 
-    #[tool(description = "List the configured Arma 3 instances (e.g. local client and dedicated server), whether each one is reachable, and its game context.")]
+    #[tool(
+        description = "List the configured Arma 3 instances (e.g. local client and dedicated server), whether each one is reachable, and its game context."
+    )]
     pub async fn list_instances(&self) -> Result<CallToolResult, McpError> {
         let mut rows = Vec::new();
         for client in self.instances.iter() {

@@ -1,6 +1,6 @@
 //! Wire protocol between the MCP server and the Arma 3 extension: JSON, one message per line.
 
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages below.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -32,8 +32,16 @@ pub struct GameInfo {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
     /// Must be the first message of every connection.
-    Hello { protocol: u32, token: Option<String> },
-    Exec { id: u64, code: String, mode: ExecMode, timeout_ms: u64 },
+    Hello {
+        protocol: u32,
+        token: Option<String>,
+    },
+    Exec {
+        id: u64,
+        code: String,
+        mode: ExecMode,
+        timeout_ms: u64,
+    },
     Info,
 }
 
@@ -44,13 +52,7 @@ pub enum Request {
 pub enum Response {
     Hello { info: Option<GameInfo> },
     Info { info: Option<GameInfo> },
-    Exec {
-        id: u64,
-        ok: bool,
-        result: Option<String>,
-        error: Option<String>,
-        duration_ms: u64,
-    },
+    Exec { id: u64, ok: bool, result: Option<String>, error: Option<String>, duration_ms: u64 },
     Error { id: Option<u64>, message: String },
 }
 
@@ -111,8 +113,20 @@ mod tests {
             Response::Hello { info: Some(info()) },
             Response::Hello { info: None },
             Response::Info { info: Some(info()) },
-            Response::Exec { id: 2, ok: true, result: Some("2".into()), error: None, duration_ms: 3 },
-            Response::Exec { id: 3, ok: false, result: None, error: Some("timeout".into()), duration_ms: 9 },
+            Response::Exec {
+                id: 2,
+                ok: true,
+                result: Some("2".into()),
+                error: None,
+                duration_ms: 3,
+            },
+            Response::Exec {
+                id: 3,
+                ok: false,
+                result: None,
+                error: Some("timeout".into()),
+                duration_ms: 9,
+            },
             Response::Error { id: None, message: "unauthorized".into() },
             Response::Error { id: Some(4), message: "x".into() },
         ];

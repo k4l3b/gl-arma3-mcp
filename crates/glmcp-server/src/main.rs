@@ -2,9 +2,9 @@
 //! stdout carries the MCP protocol; diagnostics go to stderr only.
 
 use anyhow::Context;
+use clap::Parser;
 use glmcp_server::instances::{InstanceSpec, parse_instance};
 use glmcp_server::tools::ArmaServer;
-use clap::Parser;
 use rmcp::ServiceExt;
 
 #[derive(Parser)]

@@ -36,6 +36,6 @@ These hold across the codebase; changing one needs an ADR.
 
 ## Checks
 
-- `cargo test --workspace` must pass.
+- `.\check.ps1` must pass (fmt, clippy, tests); the pre-commit hook in `.githooks/` runs it.
 - `.\build.ps1` must produce `.hemttout\build\` with `addons\glmcp_main.pbo` and `glmcp_x64.dll` (the HEMTT SQF linter must pass too).
 - Anything touching the Addon or the Extension's game side also needs a manual check in Eden (the user runs it).

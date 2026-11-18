@@ -118,7 +118,8 @@ where
                 let _ = tx.send(Response::Error { id: None, message: "already greeted".into() });
             }
             Err(e) => {
-                let _ = tx.send(Response::Error { id: None, message: format!("invalid request: {e}") });
+                let _ =
+                    tx.send(Response::Error { id: None, message: format!("invalid request: {e}") });
             }
         }
     }
@@ -258,11 +259,11 @@ mod tests {
             }
             let (id, index, total) = (&data[0], &data[2], &data[3]);
             let last = index.parse::<u32>().unwrap() + 1 == total.parse::<u32>().unwrap();
-            if let (true, Some(r)) = (last, &self.responder) {
-                if let Some(result) = r(&data[4]) {
-                    let shared = self.shared.get().unwrap();
-                    shared.pending.push_chunk(id, true, 0, 1, result).unwrap();
-                }
+            if let (true, Some(r)) = (last, &self.responder)
+                && let Some(result) = r(&data[4])
+            {
+                let shared = self.shared.get().unwrap();
+                shared.pending.push_chunk(id, true, 0, 1, result).unwrap();
             }
         }
     }
@@ -286,11 +287,8 @@ mod tests {
     ) -> (Arc<Shared>, Arc<FakeLink>) {
         let shared = Arc::new(Shared::new(token.map(String::from), Log::disabled()));
         *shared.info.write().unwrap() = info;
-        let link = Arc::new(FakeLink {
-            sent: Mutex::new(vec![]),
-            shared: OnceLock::new(),
-            responder,
-        });
+        let link =
+            Arc::new(FakeLink { sent: Mutex::new(vec![]), shared: OnceLock::new(), responder });
         link.shared.set(shared.clone()).ok();
         (shared, link)
     }

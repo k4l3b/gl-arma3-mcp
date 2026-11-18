@@ -29,6 +29,13 @@ Produces:
 - the mod in `.hemttout\build\` (copy or rename it to `@glmcp` wherever you like);
 - the MCP server in `target\release\glmcp-arma3-server.exe`.
 
+### Checks before committing
+
+```powershell
+git config core.hooksPath .githooks   # once per clone: runs check.ps1 on every commit
+.\check.ps1                           # cargo fmt --check, clippy -D warnings, cargo test
+```
+
 ## Enable (opt-in)
 
 The extension **opens no port** unless it finds `glmcp.toml`. Copy `glmcp.example.toml` as

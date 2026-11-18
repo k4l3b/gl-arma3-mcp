@@ -10,8 +10,8 @@ pub mod server;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Local};
 use arma_rs::{Context, ContextState, Extension, arma};
+use chrono::{DateTime, Local};
 use glmcp_protocol::GameInfo;
 
 use crate::config::{CONFIG_FILE_NAME, Config, find_config_path, may_execute};
@@ -205,13 +205,16 @@ mod tests {
     }
 
     fn write_config(dir: &Path, port: u16) {
-        std::fs::write(dir.join(config::CONFIG_FILE_NAME), format!("client_port = {port}\n")).unwrap();
+        std::fs::write(dir.join(config::CONFIG_FILE_NAME), format!("client_port = {port}\n"))
+            .unwrap();
     }
 
     fn write_config_with(dir: &Path, port: u16, extra: &str) {
-        let toml = format!("client_port = {port}
+        let toml = format!(
+            "client_port = {port}
 {extra}
-");
+"
+        );
         std::fs::write(dir.join(config::CONFIG_FILE_NAME), toml).unwrap();
     }
 
@@ -231,9 +234,8 @@ mod tests {
 
     /// `glmcp_<kind>_YYYY-MM-DD_HH-MM-SS.log`
     fn is_log_name(name: &str, kind: &str) -> bool {
-        let Some(stamp) = name
-            .strip_prefix(&format!("glmcp_{kind}_"))
-            .and_then(|r| r.strip_suffix(".log"))
+        let Some(stamp) =
+            name.strip_prefix(&format!("glmcp_{kind}_")).and_then(|r| r.strip_suffix(".log"))
         else {
             return false;
         };

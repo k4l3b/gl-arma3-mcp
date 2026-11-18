@@ -82,11 +82,7 @@ impl Config {
 pub fn find_config_path() -> Option<PathBuf> {
     let dll_dir = process_path::get_dylib_path().and_then(|p| p.parent().map(PathBuf::from));
     let cwd = std::env::current_dir().ok();
-    [dll_dir, cwd]
-        .into_iter()
-        .flatten()
-        .map(|dir| dir.join(CONFIG_FILE_NAME))
-        .find(|p| p.is_file())
+    [dll_dir, cwd].into_iter().flatten().map(|dir| dir.join(CONFIG_FILE_NAME)).find(|p| p.is_file())
 }
 
 /// Code is never executed on a client connected to someone else's server.

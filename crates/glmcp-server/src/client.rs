@@ -122,7 +122,9 @@ impl GameClient {
     async fn connect(&self) -> Result<Conn, ClientError> {
         let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&self.spec.addr))
             .await
-            .map_err(|_| ClientError::NotConnected(format!("connect to {} timed out", self.spec.addr)))?
+            .map_err(|_| {
+                ClientError::NotConnected(format!("connect to {} timed out", self.spec.addr))
+            })?
             .map_err(|e| ClientError::NotConnected(format!("{}: {e}", self.spec.addr)))?;
         let _ = stream.set_nodelay(true);
         let (r, writer) = stream.into_split();

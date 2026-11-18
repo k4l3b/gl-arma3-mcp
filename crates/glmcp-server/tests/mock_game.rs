@@ -77,7 +77,11 @@ fn answer(s: &'static str) -> Handler {
 }
 
 fn client(port: u16) -> GameClient {
-    GameClient::new(InstanceSpec { name: "local".into(), addr: format!("127.0.0.1:{port}"), token: None })
+    GameClient::new(InstanceSpec {
+        name: "local".into(),
+        addr: format!("127.0.0.1:{port}"),
+        token: None,
+    })
 }
 
 fn free_port() -> u16 {
@@ -105,7 +109,10 @@ async fn info_against_mock() {
 #[tokio::test]
 async fn not_connected_when_no_server() {
     let c = client(free_port());
-    assert!(matches!(c.exec("1".into(), ExecMode::Call, 1000).await, Err(ClientError::NotConnected(_))));
+    assert!(matches!(
+        c.exec("1".into(), ExecMode::Call, 1000).await,
+        Err(ClientError::NotConnected(_))
+    ));
     assert!(!c.is_connected().await);
 }
 
@@ -114,13 +121,22 @@ async fn reconnects_after_restart() {
     let game = MockGame::start(0, None, answer("first")).await;
     let port = game.port;
     let c = client(port);
-    assert_eq!(c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(), Some("first"));
+    assert_eq!(
+        c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(),
+        Some("first")
+    );
 
     game.stop().await;
-    assert!(matches!(c.exec("x".into(), ExecMode::Call, 1000).await, Err(ClientError::NotConnected(_))));
+    assert!(matches!(
+        c.exec("x".into(), ExecMode::Call, 1000).await,
+        Err(ClientError::NotConnected(_))
+    ));
 
     let game = MockGame::start(port, None, answer("second")).await;
-    assert_eq!(c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(), Some("second"));
+    assert_eq!(
+        c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(),
+        Some("second")
+    );
     game.stop().await;
 }
 
@@ -134,7 +150,8 @@ async fn unauthorized_maps_to_remote_error() {
 
 #[tokio::test]
 async fn exec_error_reply_is_not_ok() {
-    let game = MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
+    let game =
+        MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
     let reply = client(game.port).exec("x".into(), ExecMode::Spawn, 5).await.unwrap();
     assert!(!reply.ok);
     assert_eq!(reply.error.as_deref(), Some("timeout after 5 ms"));
@@ -168,15 +185,28 @@ mod tools {
     use rmcp::model::CallToolResult;
 
     fn text(r: &CallToolResult) -> String {
-        r.content.iter().filter_map(|c| c.as_text().map(|t| t.text.clone())).collect::<Vec<_>>().join("\n")
+        r.content
+            .iter()
+            .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn server(port: u16) -> ArmaServer {
-        ArmaServer::new(vec![InstanceSpec { name: "local".into(), addr: format!("127.0.0.1:{port}"), token: None }])
+        ArmaServer::new(vec![InstanceSpec {
+            name: "local".into(),
+            addr: format!("127.0.0.1:{port}"),
+            token: None,
+        }])
     }
 
     fn params(code: &str, instance: Option<&str>) -> Parameters<ExecuteSqfParams> {
-        Parameters(ExecuteSqfParams { code: code.into(), instance: instance.map(String::from), mode: None, timeout_ms: None })
+        Parameters(ExecuteSqfParams {
+            code: code.into(),
+            instance: instance.map(String::from),
+            mode: None,
+            timeout_ms: None,
+        })
     }
 
     #[tokio::test]
@@ -191,7 +221,8 @@ mod tools {
 
     #[tokio::test]
     async fn execute_sqf_tool_reports_game_error() {
-        let game = MockGame::start(0, None, Arc::new(|_| (false, "game not ready".to_string()))).await;
+        let game =
+            MockGame::start(0, None, Arc::new(|_| (false, "game not ready".to_string()))).await;
         let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains("game not ready"));
@@ -217,8 +248,14 @@ mod tools {
         let game = MockGame::start(0, None, answer("")).await;
         let s = server(game.port);
         let list = text(&s.list_instances().await.unwrap());
-        assert!(list.contains("\"local\"") && list.contains("\"connected\": true") && list.contains("VR"), "{list}");
-        let info = text(&s.get_game_info(Parameters(InstanceParams { instance: None })).await.unwrap());
+        assert!(
+            list.contains("\"local\"")
+                && list.contains("\"connected\": true")
+                && list.contains("VR"),
+            "{list}"
+        );
+        let info =
+            text(&s.get_game_info(Parameters(InstanceParams { instance: None })).await.unwrap());
         assert!(info.contains("\"world\": \"VR\""), "{info}");
         game.stop().await;
     }

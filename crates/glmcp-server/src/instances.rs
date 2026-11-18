@@ -11,14 +11,12 @@ pub struct InstanceSpec {
 pub fn parse_instance(s: &str) -> Result<InstanceSpec, String> {
     let mut parts = s.split(',');
     let head = parts.next().unwrap_or_default();
-    let (name, addr) = head
-        .split_once('=')
-        .ok_or_else(|| format!("expected name=host:port, got {s:?}"))?;
+    let (name, addr) =
+        head.split_once('=').ok_or_else(|| format!("expected name=host:port, got {s:?}"))?;
     if name.trim().is_empty() {
         return Err(format!("instance name is empty in {s:?}"));
     }
-    let (host, port) =
-        addr.rsplit_once(':').ok_or_else(|| format!("missing port in {addr:?}"))?;
+    let (host, port) = addr.rsplit_once(':').ok_or_else(|| format!("missing port in {addr:?}"))?;
     if host.is_empty() || port.parse::<u16>().is_err() {
         return Err(format!("invalid host:port {addr:?}"));
     }
