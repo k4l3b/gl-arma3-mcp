@@ -1,0 +1,140 @@
+//! Wire protocol between the MCP server and the Arma 3 extension: JSON, one message per line.
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+/// Bumped on any incompatible change to the messages below.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// How the SQF code is executed in the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecMode {
+    /// Unscheduled (`call`): immediate, no suspension allowed.
+    Call,
+    /// Scheduled (`spawn`): allows `sleep`/`waitUntil`; result arrives when it finishes.
+    Spawn,
+}
+
+/// Game context reported by the addon through the `ready` command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameInfo {
+    pub product_version: String,
+    pub mission: String,
+    pub world: String,
+    pub is_server: bool,
+    pub is_dedicated: bool,
+    pub is_multiplayer: bool,
+    pub is_3den: bool,
+}
+
+/// Messages sent by the MCP server to the extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Request {
+    /// Must be the first message of every connection.
+    Hello { protocol: u32, token: Option<String> },
+    Exec { id: u64, code: String, mode: ExecMode, timeout_ms: u64 },
+    Info,
+}
+
+/// Messages sent by the extension to the MCP server.
+/// `info: None` means the extension is loaded but the game has not reported `ready` yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Response {
+    Hello { info: Option<GameInfo> },
+    Info { info: Option<GameInfo> },
+    Exec {
+        id: u64,
+        ok: bool,
+        result: Option<String>,
+        error: Option<String>,
+        duration_ms: u64,
+    },
+    Error { id: Option<u64>, message: String },
+}
+
+/// Serializes a message as a single JSON line terminated by `\n`.
+pub fn encode_line<T: Serialize>(msg: &T) -> String {
+    let mut line = serde_json::to_string(msg).expect("protocol messages always serialize");
+    line.push('\n');
+    line
+}
+
+/// Parses one line (trailing `\n` or `\r\n` tolerated).
+pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, serde_json::Error> {
+    serde_json::from_str(line.trim_end_matches(['\r', '\n']))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info() -> GameInfo {
+        GameInfo {
+            product_version: "[\"Arma 3\",\"Arma3\",220,152000]".into(),
+            mission: "test".into(),
+            world: "Altis".into(),
+            is_server: true,
+            is_dedicated: false,
+            is_multiplayer: false,
+            is_3den: true,
+        }
+    }
+
+    #[test]
+    fn exec_request_wire_format() {
+        let line = encode_line(&Request::Exec {
+            id: 7,
+            code: "hint \"ñ\"".into(),
+            mode: ExecMode::Spawn,
+            timeout_ms: 10000,
+        });
+        assert_eq!(
+            line,
+            "{\"op\":\"exec\",\"id\":7,\"code\":\"hint \\\"ñ\\\"\",\"mode\":\"spawn\",\"timeout_ms\":10000}\n"
+        );
+    }
+
+    #[test]
+    fn roundtrip_all_variants() {
+        let requests = vec![
+            Request::Hello { protocol: PROTOCOL_VERSION, token: Some("t".into()) },
+            Request::Hello { protocol: PROTOCOL_VERSION, token: None },
+            Request::Exec { id: 1, code: "1+1".into(), mode: ExecMode::Call, timeout_ms: 5 },
+            Request::Info,
+        ];
+        for r in requests {
+            assert_eq!(decode_line::<Request>(&encode_line(&r)).unwrap(), r);
+        }
+        let responses = vec![
+            Response::Hello { info: Some(info()) },
+            Response::Hello { info: None },
+            Response::Info { info: Some(info()) },
+            Response::Exec { id: 2, ok: true, result: Some("2".into()), error: None, duration_ms: 3 },
+            Response::Exec { id: 3, ok: false, result: None, error: Some("timeout".into()), duration_ms: 9 },
+            Response::Error { id: None, message: "unauthorized".into() },
+            Response::Error { id: Some(4), message: "x".into() },
+        ];
+        for r in responses {
+            assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
+        }
+    }
+
+    #[test]
+    fn decode_tolerates_crlf() {
+        assert_eq!(decode_line::<Request>("{\"op\":\"info\"}\r\n").unwrap(), Request::Info);
+    }
+
+    #[test]
+    fn code_with_newlines_stays_one_line() {
+        let line = encode_line(&Request::Exec {
+            id: 1,
+            code: "a = 1;\nb = 2;\r\nc".into(),
+            mode: ExecMode::Call,
+            timeout_ms: 1,
+        });
+        assert_eq!(line.matches('\n').count(), 1);
+        assert!(line.ends_with('\n'));
+    }
+}

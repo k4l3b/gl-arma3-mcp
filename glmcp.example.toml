@@ -1,0 +1,17 @@
+# GravisLudum Arma 3 MCP Server — extension configuration.
+# Copy this file as "glmcp.toml" next to glmcp_x64.dll (mod folder)
+# or into the game directory to ENABLE the bridge. Without that file the extension opens no port.
+
+# Address to listen on. Localhost only by default.
+# Any non-loopback address requires "token". For remote access it is recommended to
+# keep 127.0.0.1 and use an SSH tunnel (ssh -L 9501:127.0.0.1:9501 user@server).
+# bind = "127.0.0.1"
+
+# Port used when running in the game client (Eden, singleplayer, MP host).
+# client_port = 9500
+
+# Port used when running on a dedicated server (arma3server_x64.exe).
+# server_port = 9501
+
+# Shared secret. If set, the MCP server must send it (--instance name=host:port,token=...).
+# token = "change-me"

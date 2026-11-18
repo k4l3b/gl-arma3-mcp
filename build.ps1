@@ -1,0 +1,22 @@
+# Builds the extension DLL, the MCP server and the @glmcp mod (HEMTT).
+# Usage: .\build.ps1
+$ErrorActionPreference = 'Continue'  # native tools write progress to stderr; rely on exit codes
+Set-Location $PSScriptRoot
+
+if (-not (Get-Command hemtt -ErrorAction SilentlyContinue)) {
+    Write-Error "HEMTT is not installed. Install it with: winget install BrettMayson.HEMTT (then restart the terminal)"
+    exit 1
+}
+
+cargo build --release -p glmcp-arma3-extension -p glmcp-server
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# Arma 3 64-bit loads "<name>_x64.dll" for callExtension "<name>".
+Copy-Item -Force target\release\glmcp_arma3_extension.dll glmcp_x64.dll
+
+hemtt build
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host ""
+Write-Host "Mod:        $PSScriptRoot\.hemttout\build"
+Write-Host "MCP server: $PSScriptRoot\target\release\glmcp-arma3-server.exe"

@@ -1,0 +1,132 @@
+//! Opt-in configuration (`glmcp.toml`) and execution policy.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+pub const CONFIG_FILE_NAME: &str = "glmcp.toml";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub bind: IpAddr,
+    pub client_port: u16,
+    pub server_port: u16,
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    Parse(String),
+    TokenRequired { bind: IpAddr },
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConfigError::Parse(e) => write!(f, "invalid {CONFIG_FILE_NAME}: {e}"),
+            ConfigError::TokenRequired { bind } => {
+                write!(f, "bind {bind} is not loopback: a token is required")
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    bind: Option<IpAddr>,
+    client_port: Option<u16>,
+    server_port: Option<u16>,
+    token: Option<String>,
+}
+
+impl Config {
+    /// Parses and validates a config file. Missing fields take their defaults.
+    pub fn from_toml(s: &str) -> Result<Config, ConfigError> {
+        let raw: RawConfig = toml::from_str(s).map_err(|e| ConfigError::Parse(e.to_string()))?;
+        let config = Config {
+            bind: raw.bind.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            client_port: raw.client_port.unwrap_or(9500),
+            server_port: raw.server_port.unwrap_or(9501),
+            token: raw.token.filter(|t| !t.is_empty()),
+        };
+        if !config.bind.is_loopback() && config.token.is_none() {
+            return Err(ConfigError::TokenRequired { bind: config.bind });
+        }
+        Ok(config)
+    }
+
+    pub fn port_for(&self, is_dedicated: bool) -> u16 {
+        if is_dedicated { self.server_port } else { self.client_port }
+    }
+
+    pub fn socket_addr(&self, is_dedicated: bool) -> SocketAddr {
+        SocketAddr::new(self.bind, self.port_for(is_dedicated))
+    }
+}
+
+/// Looks for the config next to the DLL first, then in the game's working directory.
+pub fn find_config_path() -> Option<PathBuf> {
+    let dll_dir = process_path::get_dylib_path().and_then(|p| p.parent().map(PathBuf::from));
+    let cwd = std::env::current_dir().ok();
+    [dll_dir, cwd]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(CONFIG_FILE_NAME))
+        .find(|p| p.is_file())
+}
+
+/// Code is never executed on a client connected to someone else's server.
+pub fn may_execute(is_multiplayer: bool, is_server: bool) -> bool {
+    !(is_multiplayer && !is_server)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    #[test]
+    fn empty_toml_uses_defaults() {
+        let c = Config::from_toml("").unwrap();
+        assert_eq!(c.bind, IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert_eq!(c.client_port, 9500);
+        assert_eq!(c.server_port, 9501);
+        assert_eq!(c.token, None);
+    }
+
+    #[test]
+    fn non_loopback_without_token_is_rejected() {
+        assert!(matches!(
+            Config::from_toml("bind = \"0.0.0.0\""),
+            Err(ConfigError::TokenRequired { .. })
+        ));
+    }
+
+    #[test]
+    fn non_loopback_with_token_ok() {
+        let c = Config::from_toml("bind = \"100.64.0.5\"\ntoken = \"abc\"").unwrap();
+        assert_eq!(c.token.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn invalid_toml_is_parse_error() {
+        assert!(matches!(Config::from_toml("client_port = \"x\""), Err(ConfigError::Parse(_))));
+    }
+
+    #[test]
+    fn port_for_selects_by_role() {
+        let c = Config::from_toml("").unwrap();
+        assert_eq!(c.port_for(false), 9500);
+        assert_eq!(c.port_for(true), 9501);
+        assert_eq!(c.socket_addr(true).to_string(), "127.0.0.1:9501");
+    }
+
+    #[test]
+    fn may_execute_rules() {
+        assert!(may_execute(false, false));
+        assert!(may_execute(true, true));
+        assert!(!may_execute(true, false));
+    }
+}

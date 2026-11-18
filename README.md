@@ -1,0 +1,103 @@
+# GravisLudum Arma 3 MCP Server
+
+Bridge between **Claude Code** and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
+
+```
+Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──► glmcp_x64.dll (inside Arma) ──► SQF addon (call/spawn)
+```
+
+## Components
+
+| Piece | What it is |
+|---|---|
+| `@glmcp` (mod) | PBO with the SQF addon + `glmcp_x64.dll` (Rust extension) |
+| `glmcp-arma3-server.exe` | MCP server that Claude Code launches over stdio |
+
+## Requirements
+
+- Windows x64, Arma 3 2.18 or later.
+- **BattlEye disabled** (the extension is not signed/whitelisted).
+- To build: Rust (MSVC toolchain) and [HEMTT](https://hemtt.dev) (`winget install BrettMayson.HEMTT`).
+
+## Build
+
+```powershell
+.\build.ps1
+```
+
+Produces:
+- the mod in `.hemttout\build\` (copy or rename it to `@glmcp` wherever you like);
+- the MCP server in `target\release\glmcp-arma3-server.exe`.
+
+## Enable (opt-in)
+
+The extension **opens no port** unless it finds `glmcp.toml`. Copy `glmcp.example.toml` as
+`glmcp.toml` into the mod folder (next to `glmcp_x64.dll`) or into the game directory.
+
+| Key | Default | Purpose |
+|---|---|---|
+| `bind` | `127.0.0.1` | Listen address. Anything other than loopback requires `token`. |
+| `client_port` | `9500` | Port on the client (Eden, SP, MP host). |
+| `server_port` | `9501` | Port on `arma3server_x64.exe`. |
+| `token` | — | Secret the MCP server must send. |
+
+For safety, the extension never executes code on a client connected to someone else's server.
+
+## Launch Arma
+
+Launcher → Parameters → BattlEye disabled → Mods → *Add local mod* → mod folder
+(or `arma3_x64.exe -mod=<path>\@glmcp`). The `.rpt` must show `[GLMCP] ready -> ["listening:9500",0,0]`.
+
+In the Eden editor the bridge registers when a mission is opened/loaded. If the `ready` line does not show up,
+run `call GLMCP_fnc_init` in the Debug Console.
+
+## Register in Claude Code
+
+```powershell
+claude mcp add arma3 -- D:\path\to\gl-arma3-mcp\target\release\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+```
+
+Tools Claude will see:
+
+| Tool | Description |
+|---|---|
+| `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, version. |
+| `list_instances` | Configured instances and whether they are connected. |
+| `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). |
+
+The game can be opened and closed while Claude Code is running: the MCP server reconnects on its own.
+
+## Dedicated server
+
+**Same PC:** launch `arma3server_x64.exe -mod=<path>\@glmcp` (listens on `9501`) and register both instances:
+
+```powershell
+claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
+```
+
+**Another machine:** keep `bind = "127.0.0.1"` on the server, set a `token`, and use an SSH tunnel:
+
+```powershell
+ssh -N -L 9501:127.0.0.1:9501 user@server
+claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
+```
+
+## Known limitations
+
+- SQF syntax and runtime errors are not reported as errors: they usually show up as `"nil"`. Check the `.rpt`.
+- `call` mode does not allow suspension (`sleep`, `waitUntil`) and stops `while` loops after 10,000 iterations.
+- **Warning:** this is remote code execution inside the game. Do not expose the port to the Internet.
+
+## Development
+
+```powershell
+cargo test --workspace
+```
+
+| Crate | Builds |
+|---|---|
+| `crates/glmcp-protocol` | Shared message types and JSON-lines framing |
+| `crates/glmcp-arma3-extension` | `glmcp_arma3_extension.dll` (renamed to `glmcp_x64.dll` by `build.ps1`) |
+| `crates/glmcp-server` | `glmcp-arma3-server.exe` (the MCP server) |
+
+Scope: [docs/scope.md](docs/scope.md) · Vocabulary: [GLOSSARY.md](GLOSSARY.md) · Decisions: [docs/adr/](docs/adr/) · Open work: `.scratch/beta/`

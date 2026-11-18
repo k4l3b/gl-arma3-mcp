@@ -1,0 +1,41 @@
+# gl-arma3-mcp
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Project docs
+
+- `docs/scope.md`: goals, non-goals and anti-goals. Read before proposing a new feature.
+- `README.md`: build, install, `glmcp.toml` keys, registering in Claude Code.
+
+## Rules
+
+These hold across the codebase; changing one needs an ADR.
+
+- **Never block the game thread.** arma-rs commands return immediately; all waiting happens in the tokio runtime.
+- **MCP server logs go to stderr only.** stdout is the MCP stdio transport; any stray print corrupts it.
+- **SQF and results must survive the round trip intact**: quotes, newlines, `ñ`/accents and payloads over 100 KB. Chunking must never split a UTF-8 character, and must budget for arma-rs doubling every `"`.
+- **Exec ids crossing into SQF are strings.** SQF numbers are f32 and lose precision.
+- **A Game context change fails pending Execs with "context changed"**, never leaves them hanging until timeout.
+- **Two Sessions may reuse the same Exec ids**: the Extension maps them to internal ids so results never mix.
+- **Fixed names**: the DLL ships as `glmcp_x64.dll` (`callExtension "glmcp"`); SQF functions are `GLMCP_fnc_*`; HEMTT prefix `glmcp`, mainprefix `z`. SQF locals in code that runs user code are prefixed `_glmcp_`.
+- **Defaults**: ports 9500 (Game client) / 9501 (Dedicated server), `bind = 127.0.0.1`, Exec timeout 10000 ms.
+- **Platform**: Windows x64 only (`x86_64-pc-windows-msvc`).
+- **Language**: identifiers, code comments and docs in English.
+
+## Checks
+
+- `cargo test --workspace` must pass.
+- `.\build.ps1` must produce `.hemttout\build\` with `addons\glmcp_main.pbo` and `glmcp_x64.dll` (the HEMTT SQF linter must pass too).
+- Anything touching the Addon or the Extension's game side also needs a manual check in Eden (the user runs it).

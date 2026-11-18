@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+/spike/target/
+
+# HEMTT build output and signing keys
+/.hemttout/
+/.hemttprivatekey
+*.biprivatekey
+
+# Extension DLL copied by build.ps1 and local (opt-in) config
+/glmcp_x64.dll
+/glmcp.toml
+
+# Local tooling (skills are symlinked from .agents/skills)
+/.claude/skills/

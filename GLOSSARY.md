@@ -1,0 +1,63 @@
+# gl-arma3-mcp
+
+A bridge that lets Claude run SQF inside a running Arma 3 session (Eden editor, preview or dedicated server) and read back the result.
+
+## Pieces
+
+**MCP server**:
+The program Claude Code launches over stdio; it talks to one or more Instances on Claude's behalf.
+_Avoid_: server (alone), bridge, client
+
+**Extension**:
+The DLL loaded by Arma 3 that listens for Sessions and hands Execs to the Addon.
+_Avoid_: DLL (in prose), plugin
+
+**Addon**:
+The SQF code packed in a PBO that receives Execs from the Extension and runs them in the game.
+_Avoid_: scripts, PBO (in prose)
+
+**Mod**:
+The distributable `@glmcp` folder: the Addon plus the Extension.
+_Avoid_: package
+
+## Runtime
+
+**Instance**:
+One Arma 3 process running the Mod, known to the MCP server by a name such as `local` or `server`.
+_Avoid_: game, host, target
+
+**Instance kind**:
+Whether an Instance is a Game client or a Dedicated server.
+
+**Game client**:
+An Instance running `arma3_x64.exe` (Eden, preview, singleplayer or MP host).
+_Avoid_: client (alone), player
+
+**Dedicated server**:
+An Instance running `arma3server_x64.exe`.
+_Avoid_: server (alone), DS
+
+**Session**:
+One connection between the MCP server and an Extension, opened by a successful `hello`.
+_Avoid_: client connection, link
+
+**Game context**:
+What the Extension knows about the Instance's current state: mission, world, whether it is in Eden, server/dedicated flags.
+_Avoid_: info, state
+
+## Execution
+
+**Exec**:
+One request to run a piece of SQF, identified by an id and carrying a Mode and a timeout.
+_Avoid_: command, job, request (alone)
+
+**Mode**:
+How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
+
+**Chunk**:
+One piece of an Exec's code or result, sized to fit Arma's extension buffers.
+_Avoid_: packet, part, fragment
+
+**Token**:
+The shared secret an Instance can require before it accepts a Session.
+_Avoid_: password, key

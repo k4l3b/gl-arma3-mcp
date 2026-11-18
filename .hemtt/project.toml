@@ -1,0 +1,14 @@
+name = "gl-arma3-mcp"
+author = "GravisLudum"
+prefix = "glmcp"
+mainprefix = "z"
+
+[files]
+include = ["glmcp_x64.dll", "glmcp.example.toml", "README.md"]
+
+[version]
+major = 0
+minor = 1
+patch = 0
+build = 0
+git_hash = 0

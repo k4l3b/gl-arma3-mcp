@@ -1,0 +1,29 @@
+# Scope
+
+What gl-arma3-mcp is for, and what it deliberately is not. Vocabulary: `GLOSSARY.md`. Decisions: `docs/adr/`.
+
+## Success
+
+From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, preview or Dedicated server), sees the return value, and iterates without the user copy/pasting into the debug console.
+
+## Goals
+
+1. **Singleplayer / Eden**: run Execs in the live mission (preview) and in the Eden editor (e.g. `create3DENEntity`, persisted in `mission.sqm`). *Validated by hand 2026-11-14.*
+2. **Dedicated server** (same PC or remote, Windows): the same Mod; Claude talks to a Game client and a Dedicated server at the same time.
+3. **Both Modes**: `call` (immediate) and `spawn` (may `sleep`/`waitUntil`; waits until it finishes or times out).
+4. **Feedback**: the return value plus bridge errors (timeout, not connected, unauthorized…).
+5. **Shareable**: the Mod will be shared, so defaults are safe from day one.
+
+## Non-goals (for now)
+
+- Zeus / high-level tools (spawning groups, waypoints…); running code on specific clients.
+- Screenshots, predefined state queries.
+- BattlEye, PBO signing (bikeys), Workshop publishing.
+- Linux, rented hosts, Claude Desktop.
+- Custom TLS (remote access goes through an SSH tunnel or VPN, see ADR-0004).
+
+## Anti-goals
+
+- Opening a socket the user did not ask for (ADR-0002), or on a Game client joined to someone else's server (ADR-0003).
+- Exposing code execution on the network without protection (ADR-0004).
+- Freezing the game: nothing blocks the game thread.

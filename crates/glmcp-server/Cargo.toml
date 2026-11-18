@@ -1,0 +1,23 @@
+[package]
+name = "glmcp-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "glmcp_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "glmcp-arma3-server"
+path = "src/main.rs"
+
+[dependencies]
+glmcp-protocol.workspace = true
+tokio.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
