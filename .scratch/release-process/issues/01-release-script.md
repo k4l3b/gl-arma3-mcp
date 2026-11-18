@@ -34,7 +34,7 @@ A PowerShell script, `release.ps1 <version>`, that does the release mechanics de
 - Not exercised for real: the actual `gh release create` against GitHub; the first real `/release` will be the first one.
 - Deviations from the ticket, by choice:
   - A final requires HEAD to be identical to its last RC (stricter wording than "nothing but files the release commit touches", same intent as ADR-0006).
-  - A final cannot rename an empty `## Unreleased`, so it merges its RC sections (by `###` subsection, Keep a Changelog order) into one `## x.y.z - <date>` section and removes the RC sections. The RC notes stay on their GitHub pre-releases. **Open for the user to confirm**; the alternative is keeping the RC sections under the final.
+  - A final cannot rename an empty `## Unreleased`, so it merges its RC sections (by `###` subsection, Keep a Changelog order) into one `## x.y.z - <date>` section and removes the RC sections. The RC notes stay on their GitHub pre-releases. Confirmed by the user (2026-11-18) over keeping the RC sections under the final.
   - On `release/x.y`, the version is compared with the last `x.y.*` tag only, so `0.2.1` can follow `0.3.0`.
   - Extra guards: refuses unpushed commits; checks `gh` is installed and logged in (also in `-DryRun`).
 - `/code-review` findings fixed in `b81eb5f`: edits now computed before writing; strict check when the branch is missing on `origin`; `gh` checked in dry runs; recovery commands after a failed tag or push; multi-paragraph entries survive the final merge; naming (`IsFinal`, `$maintLine`) and one base name for the output files.
