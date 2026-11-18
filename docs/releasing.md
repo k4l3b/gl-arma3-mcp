@@ -2,7 +2,7 @@
 
 How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
 
-> `release.ps1` exists. The rest of the tooling named here (`/release`, `/implement-finish`, the `main` guard in the pre-commit hook) is tracked in `.scratch/release-process/`; until it lands, do those steps by hand.
+> `release.ps1` and the `main` guard in the pre-commit hook exist. The rest of the tooling named here (`/release`, `/implement-finish`) is tracked in `.scratch/release-process/`; until it lands, do those steps by hand.
 
 ## Branches
 
