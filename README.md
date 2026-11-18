@@ -75,6 +75,17 @@ Tools Claude will see:
 
 The game can be opened and closed while Claude Code is running: the MCP server reconnects on its own.
 
+**Log file (optional):** add `--log-dir <path>` to write the MCP server's side of the bridge to a file
+(start/stop, Sessions opened/failed/closed, one line per Exec with its outcome, errors; never SQF code,
+results or the token). Without it nothing is written. One file per MCP server process:
+`glmcp_mcp_<YYYY-MM-DD_HH-MM-SS>_<pid>.log`. A relative path starts at the folder you ran `claude` in,
+so one folder per Arma project keeps each project's logs apart (unlike `log_dir` in `glmcp.toml`, which
+is relative to that file); absolute paths work too.
+
+```powershell
+claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --log-dir logs
+```
+
 ## Dedicated server
 
 **Same PC:** launch `arma3server_x64.exe -mod=<path>\@glmcp` (listens on `9501`) and register both instances:

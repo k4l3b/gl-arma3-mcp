@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glmcp_protocol::ExecMode;
+use glmcp_protocol::log::Log;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -54,6 +55,7 @@ pub struct InstanceParams {
 #[derive(Clone)]
 pub struct ArmaServer {
     instances: Arc<Vec<Arc<GameClient>>>,
+    log: Log,
     tool_router: ToolRouter<Self>,
 }
 
@@ -67,10 +69,11 @@ fn success(text: impl Into<String>) -> CallToolResult {
 
 #[tool_router]
 impl ArmaServer {
-    /// `specs` must not be empty; the first one is the default instance.
-    pub fn new(specs: Vec<InstanceSpec>) -> Self {
-        let instances = specs.into_iter().map(|s| Arc::new(GameClient::new(s))).collect();
-        Self { instances: Arc::new(instances), tool_router: Self::tool_router() }
+    /// `specs` must not be empty; the first one is the default instance. Events go to `log`.
+    pub fn new(specs: Vec<InstanceSpec>, log: Log) -> Self {
+        let instances =
+            specs.into_iter().map(|s| Arc::new(GameClient::new(s).with_log(log.clone()))).collect();
+        Self { instances: Arc::new(instances), log, tool_router: Self::tool_router() }
     }
 
     fn instance(&self, name: Option<&str>) -> Result<&Arc<GameClient>, CallToolResult> {
@@ -79,6 +82,7 @@ impl ArmaServer {
             Some(n) => self.instances.iter().find(|c| c.spec.name == n),
         };
         found.ok_or_else(|| {
+            self.log.event(|| format!("unknown instance {:?}", name.unwrap_or("")));
             let names: Vec<_> = self.instances.iter().map(|c| c.spec.name.as_str()).collect();
             error(format!(
                 "unknown instance {:?}; configured: {}",

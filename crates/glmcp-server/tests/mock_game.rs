@@ -193,11 +193,14 @@ mod tools {
     }
 
     fn server(port: u16) -> ArmaServer {
-        ArmaServer::new(vec![InstanceSpec {
-            name: "local".into(),
-            addr: format!("127.0.0.1:{port}"),
-            token: None,
-        }])
+        ArmaServer::new(
+            vec![InstanceSpec {
+                name: "local".into(),
+                addr: format!("127.0.0.1:{port}"),
+                token: None,
+            }],
+            glmcp_protocol::log::Log::disabled(),
+        )
     }
 
     fn params(code: &str, instance: Option<&str>) -> Parameters<ExecuteSqfParams> {
