@@ -2,8 +2,6 @@
 
 How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
 
-> `release.ps1` and the `main` guard in the pre-commit hook exist. `/implement` creates work branches and `/implement-finish` lands them. `/release` is tracked in `.scratch/release-process/`; until it lands, do that step by hand.
-
 ## Branches
 
 - **`main`** is the only long-lived branch. It always passes `check.ps1` and `build.ps1`, but it is not guaranteed to be release-ready.
@@ -32,13 +30,15 @@ The first Release candidate is `0.1.0-rc.1`; the first final Release is `0.1.0`.
 
 ## Releasing
 
-Run `/release rc|patch|final`; the argument is required.
+Run `/release rc|patch|final`; the argument is required. It computes the version, reviews `## Unreleased` with you, runs `release.ps1 -DryRun`, and runs it for real once you confirm.
 
 | Argument | Last tag | Next version |
 |---|---|---|
+| `rc` | none | `0.1.0-rc.1` |
 | `rc` | `0.2.0-rc.1` | `0.2.0-rc.2` |
 | `rc` | `0.2.0` | `0.3.0-rc.1` |
-| `patch` | `0.2.0` (or its RCs) | `0.2.1-rc.1` |
+| `patch` | `0.2.0` | `0.2.1-rc.1` |
+| `patch` | `0.2.1-rc.1` | `0.2.1-rc.2` |
 | `final` | `0.2.0-rc.2` | `0.2.0` |
 
 An explicit version overrides the computed one: `/release rc 1.0.0`.
