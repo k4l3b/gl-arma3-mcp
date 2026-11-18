@@ -2,7 +2,7 @@
 
 How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
 
-> The tooling named here (`release.ps1`, `/release`, `/implement-finish`, the `main` guard in the pre-commit hook) is tracked in `.scratch/release-process/`. Until it lands, follow the steps by hand.
+> `release.ps1` exists. The rest of the tooling named here (`/release`, `/implement-finish`, the `main` guard in the pre-commit hook) is tracked in `.scratch/release-process/`; until it lands, do those steps by hand.
 
 ## Branches
 
@@ -45,12 +45,12 @@ An explicit version overrides the computed one: `/release rc 1.0.0`.
 
 Every patch goes through a Release candidate too. `patch` runs from `main` when `main` holds nothing unreleased beyond fixes; otherwise it creates `release/x.y` from the last final tag, the fix is made there and merged or cherry-picked back into `main`.
 
-`release.ps1 <version>` does the mechanics, in order, and stops at the first failure:
+`release.ps1 <version> [-DryRun]` does the mechanics, in order, and stops at the first failure. Run it with `-DryRun` first: every check, the build and the zip, but no commit, tag, push or GitHub Release, and the edited files are restored.
 
 1. Refuse unless the tree is clean, the branch is `main` or `release/x.y`, and it is up to date with `origin`.
-2. Refuse unless the version is valid SemVer and higher than the last tag. For a final, refuse unless nothing but the release commit would differ from its last RC.
-3. Set the version in `Cargo.toml` and `.hemtt/project.toml`; rename `## Unreleased` in `CHANGELOG.md` to `## <version> - <date>`.
-4. Run `check.ps1` and `build.ps1`; build `glmcp-<version>.zip`.
+2. Refuse unless the version is `x.y.z` or `x.y.z-rc.N` and higher than the last tag (on `release/x.y`, the last `x.y.*` tag). For a final, refuse unless its last RC exists and HEAD is identical to it.
+3. Set the version in `Cargo.toml`, `Cargo.lock` and `.hemtt/project.toml`. In `CHANGELOG.md`, a Release candidate turns `## Unreleased` into `## <version> - <date>` (refused if it is empty); a final merges the sections of its RCs into one `## <version> - <date>`.
+4. Run `check.ps1` and `build.ps1`; build `.hemttout/release/glmcp-<version>.zip`.
 5. Commit `Release <version>`, create the annotated tag `v<version>`, push both.
 6. `gh release create v<version>` with the zip and that changelog section as notes; `--prerelease` for a Release candidate.
 
