@@ -3,7 +3,7 @@
 pub mod chunks;
 pub mod config;
 pub mod link;
-pub mod log;
+pub use glmcp_protocol::log;
 pub mod pending;
 pub mod server;
 
@@ -116,7 +116,7 @@ fn ready(
         None => (Log::disabled(), None),
         Some(dir) => {
             let kind = if is_dedicated { "server" } else { "client" };
-            match Log::open(&dir, kind, bridge.loaded_at) {
+            match Log::open(&dir, kind, bridge.loaded_at, None) {
                 Ok(log) => (log, None),
                 Err(e) => (Log::disabled(), Some(e)),
             }

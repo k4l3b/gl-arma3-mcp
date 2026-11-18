@@ -299,7 +299,7 @@ mod tests {
         responder: Option<Responder>,
     ) -> (Arc<Shared>, Arc<FakeLink>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let log = Log::open(dir.path(), "client", chrono::Local::now()).unwrap();
+        let log = Log::open(dir.path(), "client", chrono::Local::now(), None).unwrap();
         let shared = Arc::new(Shared::new(token.map(String::from), log));
         *shared.info.write().unwrap() = Some(info(false, true));
         let link =
