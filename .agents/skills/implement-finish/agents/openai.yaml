@@ -1,0 +1,5 @@
+interface:
+  display_name: "Implement finish"
+  short_description: "Land a work branch through a merged PR"
+policy:
+  allow_implicit_invocation: false
