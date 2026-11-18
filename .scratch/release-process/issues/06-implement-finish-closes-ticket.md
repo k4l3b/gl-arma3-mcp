@@ -1,6 +1,6 @@
 # `/implement-finish` closes a ticket whose check is the landing
 
-Status: ready-for-agent
+Status: done
 
 When a ticket's only pending `## Checks` item is passed by landing the branch itself (as with ticket 04, whose check was a real `/implement-finish` run), the "done" note can only be written after the merge, and commits to `main` are refused. Today that takes a follow-up branch and a second PR (#7 after #6). `/implement-finish` should record the close on the branch before merging, so it lands with the merge.
 
@@ -66,3 +66,8 @@ When the branch's ticket has a pending `## Checks` item, `/implement-finish` war
 - `/code-review`, fixed in `24bc7b6`: the close entry skipped the commit hashes that "Closing work" asks for without saying why (they're in the implementation entry, and the merge commit doesn't exist yet); "append to `## Comments`" was ambiguous when another heading follows it, so it now says "the last entry under `## Comments`", and this ticket's brief heading is now `####`; the re-run handling was split across steps 6 and 7; no warning when several checks are pending; `docs/releasing.md` restated the close mechanics.
 - Left as is: the brief's procedural hints (`gh pr view`); this entry records the difference.
 - Pending: both `## Checks`, run by the user since they push and merge on GitHub. Landing this branch with `/implement-finish` and answering "this landing is the check" covers the first. The second, "merge and leave open", needs another branch with a pending check, or a reading of step 3, since that path is unchanged.
+
+### 2026-11-18: check passed
+
+- Landing this branch through PR #11 with `/implement-finish` passed the pending checks: it asked the three answers, the user chose "this landing is the check", and this close was committed and pushed on the branch after the PR existed and before the merge.
+- Second check ("merge and leave open" behaves as today): the user accepted it on reading step 3, whose "leave open" path does not touch the ticket and skips step 7.
