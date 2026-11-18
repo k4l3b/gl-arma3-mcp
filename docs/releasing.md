@@ -7,7 +7,7 @@ How work reaches `main`, and how Releases and Release candidates are frozen. The
 ## Branches
 
 - **`main`** is the only long-lived branch. It always passes `check.ps1` and `build.ps1`, but it is not guaranteed to be release-ready.
-- **Work branches** are named `<type>/<slug>`, with `<type>` one of `feat`, `fix`, `improve`, `chore`, `docs`. A branch for a ticket carries the ticket in the slug: `feat/beta-03-exec-timeout` for `.scratch/beta/issues/03-…`. A branch cut from another work branch merges back into that branch.
+- **Work branches** are named `<type>/<slug>`, with `<type>` one of `feat` (new capability), `fix` (bug), `improve` (better existing behaviour), `chore` (tooling, process, agent skills) or `docs` (documentation only). A branch for a ticket `.scratch/<feature>/issues/<NN>-<ticket-slug>.md` is `<type>/<feature>-<NN>-<ticket-slug>`: `feat/beta-03-exec-timeout` for `.scratch/beta/issues/03-exec-timeout.md`. A branch for a whole spec is `<type>/<feature>`. A branch cut from another work branch merges back into that branch.
 - **`release/x.y`** maintenance branches exist only when a fix to a published version cannot come from `main` (because `main` already holds unreleased features). They are created from the tag at that moment, never in advance.
 - No commits go directly to `main` except release commits. The pre-commit hook enforces this; `release.ps1` sets `GLMCP_RELEASE=1` to pass it.
 
