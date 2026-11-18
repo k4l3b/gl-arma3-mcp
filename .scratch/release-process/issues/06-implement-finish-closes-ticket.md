@@ -56,3 +56,13 @@ When the branch's ticket has a pending `## Checks` item, `/implement-finish` war
 - Any change to the parent-branch, changelog or post-merge steps.
 
 **Checks note:** the first `## Checks` item is a real `gh` run, so the user runs it; landing this ticket's own branch with the updated skill and answering "this landing is the check" covers it.
+
+### 2026-11-18: implemented; checks pending
+
+- Commits `3f55f91` (skill steps 3, 6–9; `docs/releasing.md` Landing) and `24bc7b6` (review fixes), on `chore/release-process-06-implement-finish-closes-ticket`, from `9eb47db` (`d0be146` is the triage).
+- Step 3 asks: merge and leave open; merge, and this landing is the check; stop. Step 7 (new) runs only on the second answer, after the PR exists and before the merge: `Status: done`, a dated entry naming PR #N, committed and pushed on the branch.
+- Re-run after a failed merge: step 6 reuses the open PR with `gh pr list --head --base --state open`, not `gh pr view` as the brief said, since `gh pr view <branch>` also returns closed and merged PRs.
+- No CHANGELOG line: contributor tooling, not visible to users.
+- `/code-review`, fixed in `24bc7b6`: the close entry skipped the commit hashes that "Closing work" asks for without saying why (they're in the implementation entry, and the merge commit doesn't exist yet); "append to `## Comments`" was ambiguous when another heading follows it, so it now says "the last entry under `## Comments`", and this ticket's brief heading is now `####`; the re-run handling was split across steps 6 and 7; no warning when several checks are pending; `docs/releasing.md` restated the close mechanics.
+- Left as is: the brief's procedural hints (`gh pr view`); this entry records the difference.
+- Pending: both `## Checks`, run by the user since they push and merge on GitHub. Landing this branch with `/implement-finish` and answering "this landing is the check" covers the first. The second, "merge and leave open", needs another branch with a pending check, or a reading of step 3, since that path is unchanged.
