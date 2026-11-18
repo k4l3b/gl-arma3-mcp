@@ -40,3 +40,22 @@ Typical use: one workbench folder per Arma project (mission or mod), `claude` st
   - unit: `--log-dir` arg parsing; file naming (`glmcp_mcp_<ts>_<pid>.log`); the Extension's file naming unchanged after the move.
   - integration (`crates/glmcp-server/tests/`): run the real binary with `--log-dir <tempdir>` against `mock_game`, send MCP `initialize` + one `execute_sqf` over stdin; every stdout line parses as JSON-RPC; the log file has `started`, `session opened` and `exec` lines and no Token value. A run without `--log-dir` creates no file.
 - `.\check.ps1` and `.\build.ps1` pass (the Extension is touched by the logger move).
+
+## Comments
+
+### 2026-11-18: implemented, Eden check pending
+
+- Commits `d1964bf` (implementation) and `ba2e9c8` (`/code-review` fixes), branch `feat/beta-16-mcp-server-log-file`, from `52fae9d`.
+- `cargo test --workspace` (unit + integration test driving the real binary over stdio), `.\check.ps1` and `.\build.ps1` pass.
+- `/code-review` findings fixed:
+  - an unexpected reply was logged through its Debug print, so a stray Exec result could reach the file; now only its kind and id;
+  - an Exec that never got a Session was logged as `rejected` / `no reply` (the `hello` failure); now `not connected (no session)`, with the reason on the `session failed` line (covered by the integration test);
+  - the `call`/`spawn` match duplicated in Extension and MCP server is now `ExecMode::as_str`; the exec outcome reuses `ClientError`'s text;
+  - logger test uses `tempfile`; the test Instance is named `local`, not `game`.
+- Left as is, by choice:
+  - `Log::flush` blocks in `async fn main`, after the MCP service has stopped (commented);
+  - the logger lives in `glmcp-protocol`, as decided (Q4);
+  - `info failed` mirrors the `info` wire request name;
+  - a hard kill can lose queued lines (best-effort);
+  - the CHANGELOG line is added by `/implement-finish`.
+- Pending: manual check in Eden (user), because the Extension's logger moved crates (CLAUDE.md: Extension game side). With `log_dir` set, `glmcp_client_<ts>.log` still appears and logs Sessions/Execs as before.
