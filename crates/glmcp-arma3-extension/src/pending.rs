@@ -11,7 +11,10 @@ use crate::chunks::ChunkAssembler;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Ok(String),
+    /// The game reported an error.
     Err(String),
+    /// The bridge gave up on the Exec (e.g. "context changed").
+    Aborted(String),
 }
 
 struct Entry {
@@ -68,7 +71,7 @@ impl Pending {
     pub fn cancel_all(&self, reason: &str) {
         let drained: Vec<Entry> = self.map.lock().unwrap().drain().map(|(_, e)| e).collect();
         for entry in drained {
-            let _ = entry.tx.send(Outcome::Err(reason.to_string()));
+            let _ = entry.tx.send(Outcome::Aborted(reason.to_string()));
         }
     }
 }
@@ -120,7 +123,7 @@ mod tests {
         let (_a, mut ra) = p.register();
         let (_b, mut rb) = p.register();
         p.cancel_all("context changed");
-        assert_eq!(ra.try_recv().unwrap(), Outcome::Err("context changed".into()));
-        assert_eq!(rb.try_recv().unwrap(), Outcome::Err("context changed".into()));
+        assert_eq!(ra.try_recv().unwrap(), Outcome::Aborted("context changed".into()));
+        assert_eq!(rb.try_recv().unwrap(), Outcome::Aborted("context changed".into()));
     }
 }

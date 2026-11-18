@@ -15,3 +15,9 @@
 
 # Shared secret. If set, the MCP server must send it (--instance name=host:port,token=...).
 # token = "change-me"
+
+# Folder for the extension's log file (Sessions, Execs, game context changes; never SQF code,
+# results or the token). Relative paths start at this file's folder. Absent = no logging at all.
+# One file per game process: glmcp_<client|server>_<YYYY-MM-DD_HH-MM-SS>.log
+# log_dir = "logs"
+# log_dir = 'C:\Program Files (x86)\Steam\steamapps\common\Arma 3\logs'

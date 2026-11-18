@@ -414,6 +414,7 @@ name = "glmcp-arma3-extension"
 version = "0.1.0"
 dependencies = [
  "arma-rs",
+ "chrono",
  "glmcp-protocol",
  "process_path",
  "serde",

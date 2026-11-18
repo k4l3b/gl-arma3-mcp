@@ -1,6 +1,7 @@
 //! TCP listener and per-connection session handling.
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
@@ -13,20 +14,33 @@ use tokio::sync::mpsc;
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
 use crate::link::GameLink;
+use crate::log::Log;
 use crate::pending::{Outcome, Pending};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Why an Exec is refused on a Game client joined to someone else's server (ADR-0003).
+pub const REMOTE_CLIENT_DISABLED: &str = "disabled: client connected to a remote server";
 
 /// State shared between the game-thread commands and the network sessions.
 pub struct Shared {
     pub pending: Pending,
     pub info: RwLock<Option<GameInfo>>,
     pub token: Option<String>,
+    pub log: Log,
+    /// Numbers Sessions in the log (`s0`, `s1`…).
+    next_session: AtomicU64,
 }
 
 impl Shared {
-    pub fn new(token: Option<String>) -> Self {
-        Self { pending: Pending::default(), info: RwLock::new(None), token }
+    pub fn new(token: Option<String>, log: Log) -> Self {
+        Self {
+            pending: Pending::default(),
+            info: RwLock::new(None),
+            token,
+            log,
+            next_session: AtomicU64::new(0),
+        }
     }
 
     fn info(&self) -> Option<GameInfo> {
@@ -39,6 +53,7 @@ pub async fn handle_session<S>(stream: S, shared: Arc<Shared>, link: Arc<dyn Gam
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let session = format!("s{}", shared.next_session.fetch_add(1, Ordering::Relaxed));
     let (reader, mut writer) = tokio::io::split(stream);
     let mut lines = BufReader::new(reader).lines();
 
@@ -61,6 +76,11 @@ where
         Some(message) => Response::Error { id: None, message: message.into() },
         None => Response::Hello { info: shared.info() },
     };
+    match reject {
+        // Never log the token itself.
+        Some(reason) => shared.log.event(|| format!("session {session} refused: {reason}")),
+        None => shared.log.event(|| format!("session {session} opened")),
+    }
     if writer.write_all(encode_line(&first).as_bytes()).await.is_err() || reject.is_some() {
         let _ = writer.shutdown().await;
         return;
@@ -83,8 +103,11 @@ where
         match decode_line::<Request>(&line) {
             Ok(Request::Exec { id, code, mode, timeout_ms }) => {
                 let (shared, link, tx) = (shared.clone(), link.clone(), tx.clone());
+                let session = session.clone();
                 tokio::spawn(async move {
-                    let resp = execute(&shared, link.as_ref(), id, &code, mode, timeout_ms).await;
+                    let resp =
+                        execute(&shared, link.as_ref(), &session, id, &code, mode, timeout_ms)
+                            .await;
                     let _ = tx.send(resp);
                 });
             }
@@ -101,19 +124,38 @@ where
     }
     drop(tx);
     let _ = writer_task.await;
+    shared.log.event(|| format!("session {session} closed"));
 }
 
 async fn execute(
     shared: &Shared,
     link: &dyn GameLink,
+    session: &str,
     id: u64,
     code: &str,
     mode: ExecMode,
     timeout_ms: u64,
 ) -> Response {
     let started = Instant::now();
-    let finish = |result: Result<String, String>| {
+    let mode = match mode {
+        ExecMode::Call => "call",
+        ExecMode::Spawn => "spawn",
+    };
+    shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
+
+    // `exec_id` is the internal id, once assigned. A failure reported by the game is a result
+    // body, so only its size is logged; failures raised by the bridge are logged as is.
+    let finish = |exec_id: Option<&str>, result: Result<String, String>, from_game: bool| {
         let duration_ms = started.elapsed().as_millis() as u64;
+        shared.log.event(|| {
+            let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
+            let outcome = match &result {
+                Ok(_) => "ok".to_string(),
+                Err(e) if from_game => format!("failed (SQF error, {} bytes)", e.len()),
+                Err(e) => format!("failed ({e})"),
+            };
+            format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
+        });
         match result {
             Ok(r) => Response::Exec { id, ok: true, result: Some(r), error: None, duration_ms },
             Err(e) => Response::Exec { id, ok: false, result: None, error: Some(e), duration_ms },
@@ -121,17 +163,13 @@ async fn execute(
     };
 
     let Some(info) = shared.info() else {
-        return finish(Err("game not ready".into()));
+        return finish(None, Err("game not ready".into()), false);
     };
     if !may_execute(info.is_multiplayer, info.is_server) {
-        return finish(Err("disabled: client connected to a remote server".into()));
+        return finish(None, Err(REMOTE_CLIENT_DISABLED.into()), false);
     }
 
     let (exec_id, rx) = shared.pending.register();
-    let mode = match mode {
-        ExecMode::Call => "call",
-        ExecMode::Spawn => "spawn",
-    };
     let chunks = split_escaped(code, CALLBACK_PAYLOAD_BUDGET);
     let total = chunks.len().to_string();
     for (index, chunk) in chunks.into_iter().enumerate() {
@@ -141,14 +179,16 @@ async fn execute(
         );
     }
 
+    let some_id = Some(exec_id.as_str());
     match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
-        Ok(Ok(Outcome::Ok(result))) => finish(Ok(result)),
-        Ok(Ok(Outcome::Err(error))) => finish(Err(error)),
-        Ok(Err(_)) => finish(Err("cancelled".into())),
+        Ok(Ok(Outcome::Ok(result))) => finish(some_id, Ok(result), false),
+        Ok(Ok(Outcome::Err(error))) => finish(some_id, Err(error), true),
+        Ok(Ok(Outcome::Aborted(reason))) => finish(some_id, Err(reason), false),
+        Ok(Err(_)) => finish(some_id, Err("cancelled".into()), false),
         Err(_) => {
             shared.pending.remove(&exec_id);
-            link.send("cancel", vec![exec_id]);
-            finish(Err(format!("timeout after {timeout_ms} ms")))
+            link.send("cancel", vec![exec_id.clone()]);
+            finish(some_id, Err(format!("timeout after {timeout_ms} ms")), false)
         }
     }
 }
@@ -244,7 +284,7 @@ mod tests {
         info: Option<GameInfo>,
         responder: Option<Responder>,
     ) -> (Arc<Shared>, Arc<FakeLink>) {
-        let shared = Arc::new(Shared::new(token.map(String::from)));
+        let shared = Arc::new(Shared::new(token.map(String::from), Log::disabled()));
         *shared.info.write().unwrap() = info;
         let link = Arc::new(FakeLink {
             sent: Mutex::new(vec![]),
@@ -253,6 +293,87 @@ mod tests {
         });
         link.shared.set(shared.clone()).ok();
         (shared, link)
+    }
+
+    /// Like `setup`, but logging to a fresh temp dir (kept alive by the returned guard).
+    fn setup_logged(
+        token: Option<&str>,
+        responder: Option<Responder>,
+    ) -> (Arc<Shared>, Arc<FakeLink>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::open(dir.path(), "client", chrono::Local::now()).unwrap();
+        let shared = Arc::new(Shared::new(token.map(String::from), log));
+        *shared.info.write().unwrap() = Some(info(false, true));
+        let link =
+            Arc::new(FakeLink { sent: Mutex::new(vec![]), shared: OnceLock::new(), responder });
+        link.shared.set(shared.clone()).ok();
+        (shared, link, dir)
+    }
+
+    /// Text of the log file in `dir` once it contains `needle` (or after 2 s).
+    async fn log_text_with(dir: &tempfile::TempDir, needle: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let file = std::fs::read_dir(dir.path()).unwrap().flatten().next().unwrap().path();
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            if text.contains(needle) || Instant::now() > deadline {
+                return text;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn refused_session_is_logged_without_token() {
+        let (shared, link, dir) = setup_logged(Some("secret"), None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, Some("guess-123")).await;
+        let text = log_text_with(&dir, "refused").await;
+        assert!(text.contains("session s0 refused: unauthorized"), "{text}");
+        assert!(!text.contains("guess-123") && !text.contains("secret"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn session_and_exec_are_logged_without_code() {
+        let (shared, link, dir) =
+            setup_logged(None, Some(Box::new(|_| Some("result-body".into()))));
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&exec(42, "hint \"code-body\"", 1000)).await;
+        c.recv().await.unwrap();
+        drop(c);
+        let text = log_text_with(&dir, "closed").await;
+        assert!(text.contains("session s0 opened"), "{text}");
+        assert!(text.contains("session s0 exec 42 call timeout=1000ms"), "{text}");
+        assert!(text.contains("exec 42 (e0) ok in "), "{text}");
+        assert!(text.contains("session s0 closed"), "{text}");
+        assert!(!text.contains("code-body") && !text.contains("result-body"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn context_change_is_logged_as_such() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&exec(7, "sleep 30", 10_000)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        shared.pending.cancel_all("context changed");
+        c.recv().await.unwrap();
+        let text = log_text_with(&dir, "exec 7 (e0) failed").await;
+        assert!(text.contains("exec 7 (e0) failed (context changed)"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn exec_refused_before_dispatch_still_logs_mode_and_timeout() {
+        let (shared, link, dir) = setup_logged(None, None);
+        *shared.info.write().unwrap() = None;
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&exec(3, "1", 500)).await;
+        c.recv().await.unwrap();
+        let text = log_text_with(&dir, "failed").await;
+        assert!(text.contains("session s0 exec 3 call timeout=500ms"), "{text}");
+        assert!(text.contains("session s0 exec 3 failed (game not ready)"), "{text}");
     }
 
     struct Client {

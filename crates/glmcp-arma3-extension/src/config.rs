@@ -1,7 +1,7 @@
 //! Opt-in configuration (`glmcp.toml`) and execution policy.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -13,6 +13,9 @@ pub struct Config {
     pub client_port: u16,
     pub server_port: u16,
     pub token: Option<String>,
+    /// Where the log file goes, as written in the file (see `resolved_log_dir`).
+    /// `None` = no logging at all.
+    pub log_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +42,7 @@ struct RawConfig {
     client_port: Option<u16>,
     server_port: Option<u16>,
     token: Option<String>,
+    log_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -50,11 +54,19 @@ impl Config {
             client_port: raw.client_port.unwrap_or(9500),
             server_port: raw.server_port.unwrap_or(9501),
             token: raw.token.filter(|t| !t.is_empty()),
+            log_dir: raw.log_dir.filter(|d| !d.as_os_str().is_empty()),
         };
         if !config.bind.is_loopback() && config.token.is_none() {
             return Err(ConfigError::TokenRequired { bind: config.bind });
         }
         Ok(config)
+    }
+
+    /// `log_dir` with a relative path resolved against the folder of `config_path`.
+    pub fn resolved_log_dir(&self, config_path: &Path) -> Option<PathBuf> {
+        let dir = self.log_dir.as_ref()?;
+        // `join` keeps an absolute `dir` as is.
+        Some(config_path.parent().map_or_else(|| dir.clone(), |p| p.join(dir)))
     }
 
     pub fn port_for(&self, is_dedicated: bool) -> u16 {
@@ -121,6 +133,19 @@ mod tests {
         assert_eq!(c.port_for(false), 9500);
         assert_eq!(c.port_for(true), 9501);
         assert_eq!(c.socket_addr(true).to_string(), "127.0.0.1:9501");
+    }
+
+    #[test]
+    fn log_dir_absent_means_no_logging() {
+        assert_eq!(Config::from_toml("").unwrap().log_dir, None);
+    }
+
+    #[test]
+    fn log_dir_is_read_as_written() {
+        let c = Config::from_toml("log_dir = \"logs\"").unwrap();
+        assert_eq!(c.log_dir, Some(PathBuf::from("logs")));
+        let c = Config::from_toml(r"log_dir = 'E:\Games\Arma 3\logs'").unwrap();
+        assert_eq!(c.log_dir, Some(PathBuf::from(r"E:\Games\Arma 3\logs")));
     }
 
     #[test]
