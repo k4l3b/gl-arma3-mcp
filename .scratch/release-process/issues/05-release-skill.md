@@ -30,3 +30,9 @@ A user-invoked skill (`disable-model-invocation: true`), `/release rc|patch|fina
 - `/code-review`, fixed in `d83227d`: rules duplicated between skill and docs; last tag not scoped to the branch line (`release/x.y` tags leaked into `main`; `rc`/`patch` on `release/x.y` computed versions `release.ps1` refuses); `release/x.y` created but not pushed, and `git switch -c` failing on an existing local branch; `chore/`/`docs/` merges counted as features; unclear whether an explicit version skips the patch-branch choice; sort note backwards; stale `gh` line; no done-condition on the changelog review.
 - Left as is: step 2 repeats `release.ps1`'s clean-tree and branch checks as an early exit before any version work.
 - Pending: both `## Checks`, run by the user since the skill is user-invoked: `/release` with no argument refuses; `/release rc` here (no tags yet) proposes `0.1.0-rc.1` (it can stop at the dry-run confirmation).
+
+### 2026-11-18: first check passed
+
+- `/release` with no argument refused, listed `rc`, `patch` and `final`, and changed nothing.
+- `/release rc` on this branch stopped at step 2 (not `main` or `release/x.y`), as designed; the skill only exists on `main` once this branch lands.
+- Pending: `/release rc` on `main` with no tags proposes `0.1.0-rc.1`.
