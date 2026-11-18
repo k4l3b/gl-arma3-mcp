@@ -32,7 +32,7 @@ Produces:
 ### Checks before committing
 
 ```powershell
-git config core.hooksPath .githooks   # once per clone: refuses commits on main, runs check.ps1 on every commit
+git config core.hooksPath .githooks   # once per clone: runs check.ps1 on every commit; refuses commits on main
 .\check.ps1                           # cargo fmt --check, clippy -D warnings, cargo test
 ```
 
