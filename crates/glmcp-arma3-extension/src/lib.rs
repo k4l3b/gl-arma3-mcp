@@ -175,6 +175,9 @@ fn result(ctx: Context, id: String, ok: bool, index: u32, total: u32, data: Stri
 }
 
 #[cfg(test)]
+// Sync tests driving the arma-rs harness: no async runtime here, so waiting with a
+// blocking sleep is fine.
+#[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
