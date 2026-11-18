@@ -18,6 +18,16 @@ pub enum ExecMode {
     Spawn,
 }
 
+impl ExecMode {
+    /// The wire name (`call` / `spawn`), also used in log lines.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExecMode::Call => "call",
+            ExecMode::Spawn => "spawn",
+        }
+    }
+}
+
 /// Game context reported by the addon through the `ready` command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameInfo {

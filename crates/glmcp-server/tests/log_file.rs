@@ -11,7 +11,7 @@ use glmcp_protocol::{GameInfo, Request, Response, decode_line, encode_line};
 const TOKEN: &str = "s3cr3t-token-value";
 
 /// Fake game on a free port: accepts any `hello`, answers every Exec with `2`.
-fn fake_game() -> u16 {
+fn fake_instance() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -66,11 +66,11 @@ fn tool_call(id: u32, name: &str, args: serde_json::Value) -> String {
 /// Runs the binary in `cwd` with `extra` args, makes three tool calls, closes stdin and returns
 /// every stdout line once the process exits.
 fn run_session(cwd: &Path, extra: &[&str]) -> Vec<String> {
-    let game = fake_game();
+    let local = fake_instance();
     let mut child = Command::new(env!("CARGO_BIN_EXE_glmcp-arma3-server"))
         .current_dir(cwd)
         .arg("--instance")
-        .arg(format!("game=127.0.0.1:{game},token={TOKEN}"))
+        .arg(format!("local=127.0.0.1:{local},token={TOKEN}"))
         .arg("--instance")
         .arg(format!("down=127.0.0.1:{}", closed_port()))
         .args(extra)
@@ -119,6 +119,11 @@ fn run_session(cwd: &Path, extra: &[&str]) -> Vec<String> {
         Some(4),
         &mut out,
     );
+    send(
+        tool_call(5, "execute_sqf", serde_json::json!({ "code": "1", "instance": "down" })),
+        Some(5),
+        &mut out,
+    );
     drop(stdin);
     out.extend(stdout.map(Result::unwrap));
     assert!(child.wait().unwrap().success());
@@ -152,9 +157,11 @@ fn log_dir_writes_one_file_with_metadata_and_stdout_stays_mcp() {
     let has = |needle: &str| lines.iter().any(|l| l.contains(needle));
     assert!(lines.first().is_some_and(|l| l.contains("started")), "{text}");
     assert!(has("token=yes") && has("token=no"), "{text}");
-    assert!(has("instance game: session opened"), "{text}");
-    assert!(has("instance game: exec 1 call timeout=10000ms ok"), "{text}");
+    assert!(has("instance local: session opened"), "{text}");
+    assert!(has("instance local: exec 1 call timeout=10000ms ok"), "{text}");
     assert!(has("instance down: session failed"), "{text}");
+    // Nothing was sent: the outcome is "not connected", the reason is on the session line.
+    assert!(has("instance down: exec 1 call timeout=10000ms not connected (no session)"), "{text}");
     assert!(has("unknown instance \"nope\""), "{text}");
     assert!(lines.last().is_some_and(|l| l.ends_with("stopped")), "{text}");
     assert!(!text.contains(TOKEN), "token leaked: {text}");

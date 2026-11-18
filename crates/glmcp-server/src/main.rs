@@ -45,6 +45,7 @@ async fn main() -> anyhow::Result<()> {
         Ok(()) => log.event(|| "stopped".into()),
         Err(e) => log.event(|| format!("stopped: {e:#}")),
     }
+    // Blocks this thread, which is fine: the MCP service has already stopped.
     log.flush(LOG_FLUSH_MAX);
     result
 }
