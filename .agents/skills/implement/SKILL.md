@@ -12,6 +12,8 @@ Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end.
 
-Once done, call the Skill tool with "code-review" to review the work.
+Once done, commit your work to the current branch, noting the commit you started from.
 
-Commit your work to the current branch.
+Then call the Skill tool with "code-review", passing that starting commit as the fixed point: the review diffs committed work only. Commit any fixes it leads to as a separate commit.
+
+Finally, close the ticket the way the issue tracker closes work.
