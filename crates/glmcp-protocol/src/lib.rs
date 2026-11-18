@@ -1,4 +1,7 @@
 //! Wire protocol between the MCP server and the Arma 3 extension: JSON, one message per line.
+//! Also the log file both sides share (`log`).
+
+pub mod log;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
