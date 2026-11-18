@@ -2,8 +2,6 @@
 
 How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
 
-> `release.ps1` and the `main` guard in the pre-commit hook exist. `/implement` creates work branches and `/implement-finish` lands them. `/release` is tracked in `.scratch/release-process/`; until it lands, do that step by hand.
-
 ## Branches
 
 - **`main`** is the only long-lived branch. It always passes `check.ps1` and `build.ps1`, but it is not guaranteed to be release-ready.
@@ -32,18 +30,22 @@ The first Release candidate is `0.1.0-rc.1`; the first final Release is `0.1.0`.
 
 ## Releasing
 
-Run `/release rc|patch|final`; the argument is required.
+Run `/release rc|patch|final [version]`; the argument is required. It computes the version, reviews `## Unreleased` with you, runs `release.ps1 -DryRun`, and runs it for real once you confirm.
+
+The **last tag** is the highest `v*` tag on the current line: on `main`, among the tags reachable from `HEAD` (tags made only on a `release/x.y` branch don't count); on `release/x.y`, among the `vx.y.*` tags. The **last final** is the highest of those without `-rc.`.
 
 | Argument | Last tag | Next version |
 |---|---|---|
+| `rc` | none | `0.1.0-rc.1` |
 | `rc` | `0.2.0-rc.1` | `0.2.0-rc.2` |
-| `rc` | `0.2.0` | `0.3.0-rc.1` |
-| `patch` | `0.2.0` (or its RCs) | `0.2.1-rc.1` |
+| `rc` | `0.2.0` | `0.3.0-rc.1` on `main`; `0.2.1-rc.1` on `release/0.2` |
+| `patch` | `0.2.0` (the last final) | `0.2.1-rc.1` |
+| `patch` | `0.2.1-rc.1` | `0.2.1-rc.2` |
 | `final` | `0.2.0-rc.2` | `0.2.0` |
 
-An explicit version overrides the computed one: `/release rc 1.0.0`.
+`patch` with no final yet, and `final` when the last tag is not an RC, have no next version: cut an `rc` first. An explicit version overrides the computed one: `/release rc 1.0.0`.
 
-Every patch goes through a Release candidate too. `patch` runs from `main` when `main` holds nothing unreleased beyond fixes; otherwise it creates `release/x.y` from the last final tag, the fix is made there and merged or cherry-picked back into `main`.
+Every patch goes through a Release candidate too. `patch` runs from `main` when `main` holds nothing beyond fixes since the last final: no `feat/` or `improve/` branch merged, no `### Added`, `### Changed` or `### Removed` under `## Unreleased`, and no newer tag. Otherwise it creates `release/x.y` from the last final tag and pushes it; the fix is made on a work branch landed into `release/x.y`, and once its final is out, `release/x.y` is merged (or the fix cherry-picked) back into `main`.
 
 `release.ps1 <version> [-DryRun]` does the mechanics, in order, and stops at the first failure. Run it with `-DryRun` first: every check, the build and the zip, but no commit, tag, push or GitHub Release, and the edited files are restored.
 
