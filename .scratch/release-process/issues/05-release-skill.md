@@ -1,6 +1,6 @@
 # `/release` skill: pick the version and run `release.ps1`
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 A user-invoked skill (`disable-model-invocation: true`), `/release rc|patch|final [version]`, wrapping `release.ps1` (01). The argument is required: without it the skill refuses and lists the three.
@@ -36,3 +36,8 @@ A user-invoked skill (`disable-model-invocation: true`), `/release rc|patch|fina
 - `/release` with no argument refused, listed `rc`, `patch` and `final`, and changed nothing.
 - `/release rc` on this branch stopped at step 2 (not `main` or `release/x.y`), as designed; the skill only exists on `main` once this branch lands.
 - Pending: `/release rc` on `main` with no tags proposes `0.1.0-rc.1`.
+
+### 2026-11-18: checks passed
+
+- `/release rc` on `main` (after PR #9, merge `5df3217`) found no tags and proposed `0.1.0-rc.1`; it stopped at the changelog review with `## Unreleased` empty. Confirmed by the user.
+- Both `## Checks` passed.
