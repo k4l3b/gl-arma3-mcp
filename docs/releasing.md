@@ -12,7 +12,7 @@ How work reaches `main`, and how Releases and Release candidates are frozen. The
 ## Landing a work branch
 
 1. `/implement` creates the branch when it starts on `main`.
-2. `/implement-finish` adds a line under `## Unreleased` in `CHANGELOG.md` when the change is visible to users, pushes the branch, opens a PR (body via `/pr`), merges into the parent branch with a merge commit (`gh pr merge --merge --delete-branch`), then switches to the parent branch and pulls. If the ticket still has a manual check pending (e.g. Eden), it warns and asks before merging; the ticket stays open until the check passes.
+2. `/implement-finish` adds a line under `## Unreleased` in `CHANGELOG.md` when the change is visible to users, pushes the branch, opens a PR (body via `/pr`), merges into the parent branch with a merge commit (`gh pr merge --merge --delete-branch`), then switches to the parent branch and pulls. If the ticket still has a check pending (e.g. Eden), it asks before merging: merge and leave the ticket open until the check passes; merge, and this landing is the check, so the ticket's close lands in the same PR; or stop. A check that passes only after the merge (e.g. running a skill on `main`) is closed later on its own branch.
 
 ## Versions
 
