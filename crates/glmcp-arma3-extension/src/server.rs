@@ -138,10 +138,7 @@ async fn execute(
     timeout_ms: u64,
 ) -> Response {
     let started = Instant::now();
-    let mode = match mode {
-        ExecMode::Call => "call",
-        ExecMode::Spawn => "spawn",
-    };
+    let mode = mode.as_str();
     shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
 
     // `exec_id` is the internal id, once assigned. A failure reported by the game is a result
@@ -299,7 +296,7 @@ mod tests {
         responder: Option<Responder>,
     ) -> (Arc<Shared>, Arc<FakeLink>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let log = Log::open(dir.path(), "client", chrono::Local::now()).unwrap();
+        let log = Log::open(dir.path(), "client", chrono::Local::now(), None).unwrap();
         let shared = Arc::new(Shared::new(token.map(String::from), log));
         *shared.info.write().unwrap() = Some(info(false, true));
         let link =

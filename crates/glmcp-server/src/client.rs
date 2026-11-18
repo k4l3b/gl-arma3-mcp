@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use glmcp_protocol::log::Log;
 use glmcp_protocol::{
     ExecMode, GameInfo, PROTOCOL_VERSION, Request, Response, decode_line, encode_line,
 };
@@ -23,7 +24,9 @@ const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 pub enum ClientError {
     /// The game is not reachable (closed, not listening, connection dropped).
     NotConnected(String),
-    /// Unexpected or missing reply.
+    /// No reply within the given number of milliseconds.
+    NoReply(u128),
+    /// Unexpected or invalid reply.
     Protocol(String),
     /// The extension rejected the request (e.g. "unauthorized").
     Remote(String),
@@ -33,6 +36,7 @@ impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ClientError::NotConnected(e) => write!(f, "not connected: {e}"),
+            ClientError::NoReply(ms) => write!(f, "protocol error: no reply within {ms} ms"),
             ClientError::Protocol(e) => write!(f, "protocol error: {e}"),
             ClientError::Remote(e) => write!(f, "rejected by game: {e}"),
         }
@@ -49,6 +53,21 @@ pub struct ExecReply {
     pub duration_ms: u64,
 }
 
+/// Why a request failed: no Session could be opened (nothing was sent), or the request
+/// itself failed on an open Session.
+enum Failure {
+    NoSession(ClientError),
+    Request(ClientError),
+}
+
+impl From<Failure> for ClientError {
+    fn from(f: Failure) -> Self {
+        match f {
+            Failure::NoSession(e) | Failure::Request(e) => e,
+        }
+    }
+}
+
 struct Conn {
     lines: Lines<BufReader<OwnedReadHalf>>,
     writer: OwnedWriteHalf,
@@ -59,11 +78,23 @@ pub struct GameClient {
     pub spec: InstanceSpec,
     conn: Mutex<Option<Conn>>,
     next_id: AtomicU64,
+    log: Log,
 }
 
 impl GameClient {
     pub fn new(spec: InstanceSpec) -> Self {
-        Self { spec, conn: Mutex::new(None), next_id: AtomicU64::new(1) }
+        Self { spec, conn: Mutex::new(None), next_id: AtomicU64::new(1), log: Log::disabled() }
+    }
+
+    /// Records this Instance's Sessions, Execs and failed requests in `log`.
+    pub fn with_log(mut self, log: Log) -> Self {
+        self.log = log;
+        self
+    }
+
+    /// Records one event about this Instance.
+    fn event(&self, line: impl FnOnce() -> String) {
+        self.log.event(|| format!("instance {}: {}", self.spec.name, line()));
     }
 
     pub async fn is_connected(&self) -> bool {
@@ -71,9 +102,19 @@ impl GameClient {
     }
 
     pub async fn info(&self) -> Result<Option<GameInfo>, ClientError> {
-        match self.request(&Request::Info, INFO_TIMEOUT).await? {
-            Response::Info { info } => Ok(info),
-            other => Err(unexpected(&other)),
+        match self.request(&Request::Info, INFO_TIMEOUT).await {
+            Ok(Response::Info { info }) => Ok(info),
+            Ok(other) => {
+                let e = unexpected(&other);
+                self.event(|| format!("info failed: {e}"));
+                Err(e)
+            }
+            Err(Failure::Request(e @ ClientError::Remote(_))) => {
+                self.event(|| format!("info failed: {e}"));
+                Err(e)
+            }
+            // Already recorded as a Session line (failed or closed).
+            Err(f) => Err(f.into()),
         }
     }
 
@@ -86,18 +127,51 @@ impl GameClient {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
-        match self.request(&req, wait).await? {
-            Response::Exec { id: rid, ok, result, error, duration_ms } if rid == id => {
+        let result = match self.request(&req, wait).await {
+            Ok(Response::Exec { id: rid, ok, result, error, duration_ms }) if rid == id => {
                 Ok(ExecReply { ok, result, error, duration_ms })
             }
-            other => Err(unexpected(&other)),
-        }
+            Ok(other) => Err(Failure::Request(unexpected(&other))),
+            Err(f) => Err(f),
+        };
+        self.event(|| {
+            // Result and error bodies can be large or sensitive: only their size is logged.
+            let outcome = match &result {
+                Ok(r) if r.ok => format!("ok in {} ms", r.duration_ms),
+                Ok(r) => format!(
+                    "error ({} bytes) in {} ms",
+                    r.error.as_deref().map_or(0, str::len),
+                    r.duration_ms
+                ),
+                // The reason is on the `session failed` line just before.
+                Err(Failure::NoSession(_)) => "not connected (no session)".into(),
+                Err(Failure::Request(ClientError::Remote(m))) => format!("rejected: {m}"),
+                Err(Failure::Request(ClientError::NoReply(ms))) => {
+                    format!("no reply within {ms} ms")
+                }
+                Err(Failure::Request(e)) => e.to_string(),
+            };
+            format!("exec {id} {} timeout={timeout_ms}ms {outcome}", mode.as_str())
+        });
+        result.map_err(ClientError::from)
     }
 
-    async fn request(&self, req: &Request, wait: Duration) -> Result<Response, ClientError> {
+    async fn request(&self, req: &Request, wait: Duration) -> Result<Response, Failure> {
         let mut guard = self.conn.lock().await;
         if guard.is_none() {
-            *guard = Some(self.connect().await?);
+            match self.connect().await {
+                Ok(conn) => {
+                    self.event(|| {
+                        format!("session opened ({}, protocol {PROTOCOL_VERSION})", self.spec.addr)
+                    });
+                    *guard = Some(conn);
+                }
+                Err(e) => {
+                    // `e` never contains the Token: it is only ever sent, not echoed.
+                    self.event(|| format!("session failed: {e}"));
+                    return Err(Failure::NoSession(e));
+                }
+            }
         }
         let conn = guard.as_mut().expect("connected above");
         let outcome = async {
@@ -109,12 +183,15 @@ impl GameClient {
         }
         .await;
         match outcome {
-            Ok(Response::Error { message, .. }) => Err(ClientError::Remote(message)),
+            Ok(Response::Error { message, .. }) => {
+                Err(Failure::Request(ClientError::Remote(message)))
+            }
             Ok(resp) => Ok(resp),
             Err(e) => {
                 // Drop the connection: it is broken or out of sync.
+                self.event(|| format!("session closed: {e}"));
                 *guard = None;
-                Err(e)
+                Err(Failure::Request(e))
             }
         }
     }
@@ -148,12 +225,20 @@ async fn read_response(
 ) -> Result<Response, ClientError> {
     let line = tokio::time::timeout(wait, lines.next_line())
         .await
-        .map_err(|_| ClientError::Protocol(format!("no reply within {} ms", wait.as_millis())))?
+        .map_err(|_| ClientError::NoReply(wait.as_millis()))?
         .map_err(|e| ClientError::NotConnected(e.to_string()))?
         .ok_or_else(|| ClientError::NotConnected("connection closed by game".into()))?;
     decode_line(&line).map_err(|e| ClientError::Protocol(format!("invalid reply: {e}")))
 }
 
+/// Names the reply without its contents: an Exec reply's result can be large or sensitive, and
+/// this text reaches the log file.
 fn unexpected(resp: &Response) -> ClientError {
-    ClientError::Protocol(format!("unexpected reply: {resp:?}"))
+    let what = match resp {
+        Response::Hello { .. } => "hello".to_string(),
+        Response::Info { .. } => "info".to_string(),
+        Response::Exec { id, .. } => format!("exec {id}"),
+        Response::Error { .. } => "error".to_string(),
+    };
+    ClientError::Protocol(format!("unexpected reply: {what}"))
 }
