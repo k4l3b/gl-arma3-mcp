@@ -1,6 +1,6 @@
 # MCP server log file
 
-Status: ready-for-agent
+Status: done
 
 Split off from 01 (Extension log file), which is done. Give the MCP server an opt-in log file so its side of the bridge can be read on its own, with the same conventions as the Extension's.
 
@@ -59,3 +59,7 @@ Typical use: one workbench folder per Arma project (mission or mod), `claude` st
   - a hard kill can lose queued lines (best-effort);
   - the CHANGELOG line is added by `/implement-finish`.
 - Pending: manual check in Eden (user), because the Extension's logger moved crates (CLAUDE.md: Extension game side). With `log_dir` set, `glmcp_client_<ts>.log` still appears and logs Sessions/Execs as before.
+
+### 2026-11-18: check passed
+
+- Landing this branch through PR #12 passed the pending manual check in Eden (user): with `log_dir` set the Extension's `glmcp_client_<ts>.log` is still written after the logger move, and the MCP server, registered with `--log-dir`, writes its log as expected.
