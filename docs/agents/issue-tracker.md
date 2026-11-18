@@ -8,6 +8,7 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
+- An issue filed from a tester report carries a `Found in: <version>` line near the top (e.g. `Found in: 0.2.0-rc.1`)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
 ## Closing work

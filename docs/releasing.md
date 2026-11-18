@@ -1,0 +1,87 @@
+# Branching and releasing
+
+How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
+
+> The tooling named here (`release.ps1`, `/release`, `/implement-finish`, the `main` guard in the pre-commit hook) is tracked in `.scratch/release-process/`. Until it lands, follow the steps by hand.
+
+## Branches
+
+- **`main`** is the only long-lived branch. It always passes `check.ps1` and `build.ps1`, but it is not guaranteed to be release-ready.
+- **Work branches** are named `<type>/<slug>`, with `<type>` one of `feat`, `fix`, `improve`, `chore`, `docs`. A branch for a ticket carries the ticket in the slug: `feat/beta-03-exec-timeout` for `.scratch/beta/issues/03-…`. A branch cut from another work branch merges back into that branch.
+- **`release/x.y`** maintenance branches exist only when a fix to a published version cannot come from `main` (because `main` already holds unreleased features). They are created from the tag at that moment, never in advance.
+- No commits go directly to `main` except release commits. The pre-commit hook enforces this; `release.ps1` sets `GLMCP_RELEASE=1` to pass it.
+
+## Landing a work branch
+
+1. `/implement` creates the branch when it starts on `main`.
+2. `/implement-finish` pushes the branch, opens a PR (body via `/pr`), adds a line under `## Unreleased` in `CHANGELOG.md` when the change is visible to users, merges with a merge commit (`gh pr merge --merge --delete-branch`), then switches back to `main` and pulls. If the ticket still has a manual check pending (e.g. Eden), it warns and asks before merging; the ticket stays open until the check passes.
+
+## Versions
+
+One product version for the whole Release: the Mod (Addon and Extension) and the MCP server. It is identical in `Cargo.toml` and `.hemtt/project.toml`. HEMTT's version has no pre-release suffix, so for a Release candidate the `-rc.N` lives in `Cargo.toml` only.
+
+While on `0.y.z`:
+
+- **minor** (`0.2.0` → `0.3.0`): new features or any breaking change, including a `PROTOCOL_VERSION` bump or a change to `glmcp.toml` keys.
+- **patch** (`0.2.0` → `0.2.1`): fixes only, no protocol change.
+- **`1.0.0`**: when the goals in `docs/scope.md` are met and the protocol is considered stable.
+
+`PROTOCOL_VERSION` changes whenever the wire format between the MCP server and the Extension changes. It, not the product version, decides whether the two can talk.
+
+The first Release candidate is `0.1.0-rc.1`; the first final Release is `0.1.0`.
+
+## Releasing
+
+Run `/release rc|patch|final`; the argument is required.
+
+| Argument | Last tag | Next version |
+|---|---|---|
+| `rc` | `0.2.0-rc.1` | `0.2.0-rc.2` |
+| `rc` | `0.2.0` | `0.3.0-rc.1` |
+| `patch` | `0.2.0` (or its RCs) | `0.2.1-rc.1` |
+| `final` | `0.2.0-rc.2` | `0.2.0` |
+
+An explicit version overrides the computed one: `/release rc 1.0.0`.
+
+Every patch goes through a Release candidate too. `patch` runs from `main` when `main` holds nothing unreleased beyond fixes; otherwise it creates `release/x.y` from the last final tag, the fix is made there and merged or cherry-picked back into `main`.
+
+`release.ps1 <version>` does the mechanics, in order, and stops at the first failure:
+
+1. Refuse unless the tree is clean, the branch is `main` or `release/x.y`, and it is up to date with `origin`.
+2. Refuse unless the version is valid SemVer and higher than the last tag. For a final, refuse unless nothing but the release commit would differ from its last RC.
+3. Set the version in `Cargo.toml` and `.hemtt/project.toml`; rename `## Unreleased` in `CHANGELOG.md` to `## <version> - <date>`.
+4. Run `check.ps1` and `build.ps1`; build `glmcp-<version>.zip`.
+5. Commit `Release <version>`, create the annotated tag `v<version>`, push both.
+6. `gh release create v<version>` with the zip and that changelog section as notes; `--prerelease` for a Release candidate.
+
+### Zip layout
+
+```
+glmcp-<version>.zip
+├── README.md
+├── glmcp-arma3-server.exe
+└── @glmcp/
+    ├── addons/glmcp_main.pbo
+    ├── keys/              (if signed, see .scratch/beta/issues/17-pbo-signing.md)
+    ├── glmcp_x64.dll
+    ├── glmcp.example.toml
+    └── README.md
+```
+
+Published Releases and Release candidates are never deleted or re-uploaded: that is the freeze. A mistake is fixed by the next version.
+
+## Where each Release goes
+
+- **Release candidates**: GitHub only, as pre-releases. Community testers download the zip.
+- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server.
+
+Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, and paste that version's `CHANGELOG.md` section as the change notes.
+
+## Tester reports
+
+Testers report through the community channel. Each report is triaged into `.scratch/<feature>/issues/` with a `Found in: <version>` line (see `docs/agents/issue-tracker.md`).
+
+## When collaborators join
+
+- Protect `main` on GitHub: PR required, no force push, admin bypass for release commits.
+- Move the build behind `release.ps1` into a GitHub Actions workflow on a Windows runner that builds from the pushed tag, and run `check.ps1` on every PR.
