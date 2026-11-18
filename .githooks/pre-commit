@@ -1,4 +1,14 @@
 #!/bin/sh
-# Runs check.ps1 before every commit. Enable once per clone:
+# Refuses commits on main (except release commits), then runs check.ps1.
+# Enable once per clone:
 #   git config core.hooksPath .githooks
+
+# Only release commits go to main; release.ps1 sets GLMCP_RELEASE=1 (ADR-0006).
+branch=$(git symbolic-ref --short -q HEAD)
+if [ "$branch" = "main" ] && [ "$GLMCP_RELEASE" != "1" ]; then
+    echo "pre-commit: refusing to commit on main; only release commits go there." >&2
+    echo "Create a work branch first: git switch -c <type>/<slug>  (see docs/releasing.md)" >&2
+    exit 1
+fi
+
 exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(git rev-parse --show-toplevel)/check.ps1"
