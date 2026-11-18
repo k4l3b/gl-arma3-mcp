@@ -61,3 +61,13 @@ _Avoid_: packet, part, fragment
 **Token**:
 The shared secret an Instance can require before it accepts a Session.
 _Avoid_: password, key
+
+## Releasing
+
+**Release**:
+A frozen, versioned bundle of the Mod and the MCP server, identified by a version such as `0.2.0`, that is never changed after it is published.
+_Avoid_: build, drop, deploy
+
+**Release candidate**:
+A Release published only to community testers to find errors before a final Release, identified by a version such as `0.2.0-rc.1`.
+_Avoid_: beta, testing build, pre-release (in prose)

@@ -18,6 +18,8 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 - `docs/scope.md`: goals, non-goals and anti-goals. Read before proposing a new feature.
 - `README.md`: build, install, `glmcp.toml` keys, registering in Claude Code.
+- `docs/releasing.md`: branches, versions, Release candidates and final Releases. Read before branching, merging or tagging.
+- `CHANGELOG.md`: add a line under `## Unreleased` for every change a user can see.
 
 ## Rules
 
@@ -33,6 +35,8 @@ These hold across the codebase; changing one needs an ADR.
 - **Defaults**: ports 9500 (Game client) / 9501 (Dedicated server), `bind = 127.0.0.1`, Exec timeout 10000 ms.
 - **Platform**: Windows x64 only (`x86_64-pc-windows-msvc`).
 - **Language**: identifiers, code comments and docs in English.
+- **No direct commits to `main` except release commits.** Work happens on `<type>/<slug>` branches and lands through a PR (ADR-0006).
+- **One product version**, kept identical in `Cargo.toml` and `.hemtt/project.toml`; no per-component versions (ADR-0006).
 
 ## Checks
 
