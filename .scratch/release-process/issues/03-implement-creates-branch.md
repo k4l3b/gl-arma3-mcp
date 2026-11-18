@@ -13,3 +13,13 @@ When `/implement` starts on `main`, it first creates and switches to a `<type>/<
 ## Checks
 
 - Running `/implement` on a ticket from `main` leaves the commits on the new branch and `main` untouched.
+
+## Comments
+
+### 2026-11-18: implemented; check pending
+
+- Commits `462855c` (skill) and `a9ceaa3` (review fixes), on `chore/release-process-03-implement-creates-branch`, from `c7ab9ba`.
+- This run followed the rule by hand: it started on `main`, created the branch before any edit, and left `main` at `c7ab9ba`. That ran on the old skill text, so it doesn't count as the check.
+- No CHANGELOG line: contributor tooling, not visible to users.
+- `/code-review`: no hard findings. Fixed: the naming rules (type meanings, ticket and whole-spec slugs) were repeated in the skill; they now live only in `docs/releasing.md`, "Branches", and the skill points there. Added a fallback for a run with no ticket or spec: propose a name and confirm it with the user. Left as is: an existing branch with the same name makes `git switch -c` fail loudly. That's rare (a re-run), so the user decides.
+- Pending: `## Checks`, a fresh `/implement` run of a ticket from `main` with the new skill text (e.g. ticket 04).
