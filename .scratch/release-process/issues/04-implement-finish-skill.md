@@ -1,6 +1,6 @@
 # `/implement-finish` skill: land a work branch
 
-Status: ready-for-agent
+Status: done
 
 A user-invoked skill (`disable-model-invocation: true`) that lands the current work branch in its parent branch. Works for branches made by `/implement` and by hand.
 
@@ -29,3 +29,7 @@ A user-invoked skill (`disable-model-invocation: true`) that lands the current w
   - The naming and changelog rules point to `docs/releasing.md` and the `CHANGELOG.md` header instead of restating them. `docs/releasing.md` "Landing" now lists the steps in the skill's order.
 - Left as is: the `gh` fallback path (the installer's default, a gotcha no config shows).
 - Pending: `## Checks`, a real run on a test branch with a trivial change. It pushes, opens and merges a PR on GitHub, so the user runs it (auto mode denied `gh pr merge` earlier this session). Landing this branch with `/implement-finish` would cover it.
+
+### 2026-11-18: check passed
+
+- `/implement-finish` landed this ticket's own branch: parent `main` found from `origin/main`; it warned about this pending check and asked; PR #6 created and merged with merge commit `89dc7fc`; branch deleted on `origin` and locally; local `main` = `origin/main` = `89dc7fc`.
