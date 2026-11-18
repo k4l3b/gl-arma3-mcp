@@ -1,6 +1,6 @@
 # Extension log file
 
-Status: ready-for-agent
+Status: done
 
 Today the Extension logs nothing; the only bridge messages are three Addon `diag_log` lines in the `.rpt`. Add an opt-in log file, written by the Extension, so a human can diagnose bridge problems (refused Sessions, timed-out Execs, Game context changes) without digging through the `.rpt`.
 
@@ -37,3 +37,17 @@ The MCP server half was split off into 16.
 
 - `cargo test --workspace`: config parsing of `log_dir` (absent, relative, absolute); file naming; no file and no writer when `log_dir` is absent; a bad `log_dir` still yields `listening:<port>;log-error:...`.
 - Manual check in Eden (user): file appears in `log_dir`, Eden → preview → Eden produces Game context change lines in the same file.
+
+## Comments
+
+### 2026-11-18: implemented and verified
+
+- Commit `b935705` (Extension crate only; MCP server half is issue 16).
+- `cargo test --workspace` and `.\build.ps1` pass.
+- `/code-review` findings fixed before commit: a Game context change was logged as an SQF error instead of "context changed"; Execs refused before dispatch had no received line (Mode, timeout).
+- Left as is, by choice:
+  - opening the log runs once on the game thread, so a failure can reach the `ready` reply;
+  - `;log-error` shows only on the first `ready`;
+  - write errors after open are dropped (best-effort);
+  - SQF error text is logged by size only.
+- Manual check in Eden passed (user): log file created in `log_dir`, Eden → preview → Eden logged as context changes in the same file, Execs logged.

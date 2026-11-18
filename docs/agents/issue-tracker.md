@@ -10,6 +10,13 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
+## Closing work
+
+When a skill says to resolve or close a ticket (or after `/implement` commits one):
+
+1. Append to `## Comments` a dated entry with the commit hash(es), what `/code-review` found and what was fixed or deliberately left (and why), and any `## Checks` item still pending, such as the user's manual check in Eden.
+2. Set `Status: done` only when every `## Checks` item has passed, manual ones included. Until then the status stays as it was, and the comment names what is pending.
+
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
