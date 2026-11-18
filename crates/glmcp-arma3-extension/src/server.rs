@@ -138,10 +138,7 @@ async fn execute(
     timeout_ms: u64,
 ) -> Response {
     let started = Instant::now();
-    let mode = match mode {
-        ExecMode::Call => "call",
-        ExecMode::Spawn => "spawn",
-    };
+    let mode = mode.as_str();
     shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
 
     // `exec_id` is the internal id, once assigned. A failure reported by the game is a result

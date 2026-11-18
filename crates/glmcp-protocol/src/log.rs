@@ -105,14 +105,13 @@ mod tests {
 
     #[test]
     fn flush_waits_for_queued_lines() {
-        let dir = std::env::temp_dir().join(format!("glmcp-log-test-{}", std::process::id()));
-        let log = Log::open(&dir, "test", at(), None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::open(dir.path(), "test", at(), None).unwrap();
         for i in 0..100 {
             log.event(|| format!("line {i}"));
         }
         log.flush(Duration::from_secs(5));
-        let text = std::fs::read_to_string(file_path(&dir, "test", at(), None)).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
+        let text = std::fs::read_to_string(file_path(dir.path(), "test", at(), None)).unwrap();
         assert_eq!(text.lines().count(), 100, "{text}");
         assert!(text.lines().last().unwrap().ends_with(" line 99"), "{text}");
     }
