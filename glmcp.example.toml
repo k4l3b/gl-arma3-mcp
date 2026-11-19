@@ -21,3 +21,8 @@
 # One file per game process: glmcp_<client|server>_<YYYY-MM-DD_HH-MM-SS>.log
 # log_dir = "logs"
 # log_dir = 'C:\Program Files (x86)\Steam\steamapps\common\Arma 3\logs'
+
+# Folder holding this Instance's RPT, for read_rpt. Only needed for unusual setups: by default
+# the RPT is looked for in the -profiles= folder from the command line (relative to the exe
+# folder), else in %LOCALAPPDATA%\Arma 3. Relative paths start at this file's folder.
+# rpt_dir = 'D:\ArmaServer\profiles'

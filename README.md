@@ -48,6 +48,7 @@ The extension **opens no port** unless it finds `glmcp.toml`. Copy `glmcp.exampl
 | `server_port` | `9501` | Port on `arma3server_x64.exe`. |
 | `token` | — | Secret the MCP server must send. |
 | `log_dir` | — | Folder for a log file (Sessions, Execs, Game context changes; never SQF code, results or the token). Relative paths start at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game process: `glmcp_<client\|server>_<YYYY-MM-DD_HH-MM-SS>.log`. If it cannot be written the bridge still runs and the `.rpt` shows `;log-error:<reason>` after `listening:<port>`. |
+| `rpt_dir` | — | Folder holding the Instance's `.rpt`, for `read_rpt`. Only for unusual setups: without it the `-profiles=` folder from the command line is used (relative to the exe folder), else `%LOCALAPPDATA%\Arma 3`. Relative paths start at the folder holding `glmcp.toml`. |
 
 For safety, the extension never executes code on a client connected to someone else's server.
 
