@@ -23,8 +23,12 @@ _Avoid_: package
 ## Runtime
 
 **Instance**:
-One Arma 3 process running the Mod, known to the MCP server by a name such as `local` or `server`.
+An Arma 3 game running the Mod, known to the MCP server by a name such as `local` or `server`. Restarting the game keeps the Instance; each launch is a new Instance run.
 _Avoid_: game, host, target
+
+**Instance run**:
+One launch of an Instance's Arma 3 process, from start to exit. A Session belongs to one Instance run.
+_Avoid_: game session
 
 **Instance kind**:
 Whether an Instance is a Game client or a Dedicated server.
