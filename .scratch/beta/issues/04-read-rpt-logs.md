@@ -4,6 +4,8 @@ Status: ready-for-agent
 
 Related: 14 (SQF errors reported as `"nil"`), 20 (configurable scan window), 13 (one request at a time per Instance).
 
+Tickets: `.scratch/beta-04-rpt/issues/` (01 Exec id in results → 02 `read_rpt` tracer → 03 RPT folder and `-noLogs` ∥ 04 Exec markers and `exec` filter).
+
 ## Problem Statement
 
 When Claude's SQF fails, the bridge gives it almost nothing to work with. Syntax and runtime errors come back as `"nil"` or an unexpected value (14), and the actual error text (expression, error position, message, file/line) only exists in the Instance's RPT. Claude cannot open that file: on a remote Dedicated server it is on another machine, and even locally Claude does not know which of the many `.rpt` files belongs to the running Instance, or which lines in it came from its own Exec. Today the user has to open the RPT, find the right lines and paste them back, which defeats the point of the bridge.
