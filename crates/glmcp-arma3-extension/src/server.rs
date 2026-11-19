@@ -814,7 +814,8 @@ mod tests {
                 assert_eq!(text, "still here");
                 assert_eq!(
                     notes,
-                    ["this Instance runs with -noLogs; script errors are not written to the RPT"]
+                    ["this Instance runs with -noLogs; script errors, diag_log output and \
+                         Exec markers are not written to the RPT"]
                 );
             }
         }
@@ -1161,8 +1162,8 @@ mod tests {
                 assert_eq!(
                     notes,
                     vec![
-                        "no end marker: the Exec is still running, timed out or was cancelled; \
-                         lines after begin may belong to other scripts"
+                        "no end marker: the Exec stopped on a script error, is still running, \
+                         timed out or was cancelled; lines after begin may belong to other scripts"
                             .to_string()
                     ]
                 );
@@ -1188,6 +1189,21 @@ mod tests {
                 let (_dir, facts) = larger_than_window();
                 let message = error_message(read_exec_in(facts, "e42", None, None).await);
                 assert_eq!(message, "Exec e42 not found in the last 8 MB of the RPT");
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_under_no_logs_names_no_logs() {
+                // Seen in a live game: with -noLogs no marker is ever written.
+                let (dir, rpts) = appdata();
+                write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", "startup only\r\n");
+                let mut facts = facts(dir.path(), CLIENT_EXE);
+                facts.command_line.push_str(" -noLogs");
+                let message = error_message(read_exec_in(facts, "e4", None, None).await);
+                assert_eq!(
+                    message,
+                    "Exec e4 not found: this Instance runs with -noLogs, so Exec markers are \
+                     not written to the RPT"
+                );
             }
         }
     }
