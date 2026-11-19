@@ -85,9 +85,10 @@ records each read (filters used, bytes returned), never RPT text.
 **One Exec's lines:** every Exec writes `[GLMCP] exec e<n> begin` to the RPT just before the code runs
 and `[GLMCP] exec e<n> end` just after, so you can also find them by eye. `read_rpt` with `exec: "e42"`
 returns the lines from that Exec's begin marker to its end marker (the last run if the id appears twice).
-In `spawn` mode other scheduled scripts can write between the markers. A script that timed out or was
-cancelled has no end marker: the lines then run to the end of the file, with a note. An id that is not in
-the RPT (an earlier game run, or beyond the last 8 MB) is an error saying which.
+In `spawn` mode other scheduled scripts can write between the markers. A script that stopped on a runtime
+error, timed out or was cancelled has no end marker: the lines then run to the end of the file, with a note.
+An id that is not in the RPT (an earlier game run, or beyond the last 8 MB) is an error saying which. With
+`-noLogs` the game writes no script lines at all (errors, `diag_log`, Exec markers); `read_rpt` says so.
 
 The game can be opened and closed while Claude Code is running: the MCP server reconnects on its own.
 

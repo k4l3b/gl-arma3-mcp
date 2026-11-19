@@ -100,8 +100,9 @@ pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, Stri
     let path = find_rpt(&folder, facts)?;
     let tail = read_tail(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut notes: Vec<String> = no_logs_note(&facts.command_line).into_iter().collect();
-    let (lines, exec_notes) = select(&tail, filters)?;
+    let no_logs = runs_with_no_logs(&facts.command_line);
+    let mut notes: Vec<String> = no_logs.then(|| NO_LOGS.to_string()).into_iter().collect();
+    let (lines, exec_notes) = select(&tail, filters, no_logs)?;
     notes.extend(exec_notes);
     let (text, truncated) = cap(&lines, RESPONSE_CAP);
     Ok(RptRead { file, text, truncated, notes })
@@ -140,18 +141,33 @@ pub const DEFAULT_LINES: u32 = 200;
 /// Larger `lines` values are clamped to this.
 pub const MAX_LINES: u32 = 2000;
 
-/// Note added when an Exec has a begin marker but no end marker.
-pub const NO_END_MARKER: &str = "no end marker: the Exec is still running, timed out or was \
-    cancelled; lines after begin may belong to other scripts";
+/// Note added when an Exec has a begin marker but no end marker. A runtime error aborts the
+/// whole script, so the end marker is never written.
+pub const NO_END_MARKER: &str = "no end marker: the Exec stopped on a script error, is still \
+    running, timed out or was cancelled; lines after begin may belong to other scripts";
+
+/// Note for an Instance started with `-noLogs`: the engine then drops every script line,
+/// `diag_log` and the Exec markers included (seen in a live game, 2026-11-19).
+const NO_LOGS: &str = "this Instance runs with -noLogs; script errors, diag_log output and \
+    Exec markers are not written to the RPT";
 
 /// Applies the filters in order: `exec`, `pattern`, then `lines`. Returns the lines and any
-/// notes; `Err` when the Exec is not in the tail.
-fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<String>), String> {
+/// notes; `Err` when the Exec is not in the tail (under `-noLogs` it never is).
+fn select<'a>(
+    tail: &'a Tail,
+    filters: &Filters,
+    no_logs: bool,
+) -> Result<(Vec<&'a str>, Vec<String>), String> {
     let mut lines: Vec<&str> = tail.lines.iter().map(String::as_str).collect();
     let mut notes = Vec::new();
     if let Some(exec) = filters.exec.as_deref() {
         let (from, to) = exec_slice(&lines, exec).ok_or_else(|| {
-            if tail.whole_file {
+            if no_logs {
+                format!(
+                    "Exec {exec} not found: this Instance runs with -noLogs, so Exec markers \
+                     are not written to the RPT"
+                )
+            } else if tail.whole_file {
                 format!("Exec {exec} not found in this RPT")
             } else {
                 let mb = SCAN_WINDOW / (1024 * 1024);
@@ -200,14 +216,9 @@ fn rpt_folder(facts: &ProcessFacts) -> Result<PathBuf, String> {
         .ok_or_else(|| "no RPT folder: %LOCALAPPDATA% is not set".to_string())
 }
 
-/// The note for an Instance started with `-noLogs` (any case): its script errors never reach
-/// the RPT.
-fn no_logs_note(command_line: &str) -> Option<String> {
-    arguments(command_line)
-        .iter()
-        .skip(1)
-        .any(|arg| arg.eq_ignore_ascii_case("-noLogs"))
-        .then(|| "this Instance runs with -noLogs; script errors are not written to the RPT".into())
+/// Whether the Instance was started with `-noLogs` (any case), the exe path excluded.
+fn runs_with_no_logs(command_line: &str) -> bool {
+    arguments(command_line).iter().skip(1).any(|arg| arg.eq_ignore_ascii_case("-noLogs"))
 }
 
 /// The value of the last `<name><value>` argument (`name` matched case-insensitively), the
