@@ -1,6 +1,6 @@
 # Uncaught `throw` hangs the Exec until its timeout
 
-Status: ready-for-agent
+Status: done
 
 An Exec whose code throws without a `try` never gets a result: it fails only when its timeout runs out, with "timeout after N ms", instead of failing at once with the engine's "unhandled exception" Script error.
 
@@ -66,3 +66,43 @@ Run by Claude over the live MCP link, Arma 3 2.22, Eden on VR, with a temporary 
   - After a reload (e13–e17), a plain `[] spawn { call { throw "B" } }` with no timeout or terminate poisoned it again (~20 firings while an unrelated script slept 0.3 s). So it is the engine, not `fn_cancel`.
   - A caught throw in a scheduled script did not clear it, and that script never finished (e18).
   - Uncaught throws in `call` Mode do not poison (e1's value never came back).
+
+### 2026-11-19 (implementation and Eden check: passed)
+
+On `fix/beta-23-uncaught-throw`, implementation `efbe999`. `.\check.ps1` and `.\build.ps1` (HEMTT linter, no warnings) pass.
+
+- **As built**:
+  - `fn_exec` wraps the call in `try`/`catch` in both Modes; the shared tail of both Modes moved to the new `GLMCP_fnc_finishExec`.
+  - `GLMCP_fnc_cutText` (surrogate-safe cut) is also used by `fn_sendScriptErrors` now.
+  - `GLMCP_fnc_sendError` takes a kind (`syntax`, `throw`, `abort`) instead of the `_isSyntax` flag.
+  - `fn_checkAborted` fails any registered Exec that stopped without a result, with or without recorded errors.
+  - Not in the design: `fn_init` registers the EachFrame check even without the ScriptError EH, so the safety net also covers an older Arma.
+
+Eden check, run by Claude over the live MCP link, Arma 3 2.22 relaunched on this build, Eden on VR, with a probe ScriptError EH. Exec ids e0–e15.
+
+1. `call { throw "short" }` in `call` Mode: `ok=false` in 3 ms, `uncaught throw` with `"short"` (e1). Pass.
+2. The same in `spawn` Mode after `sleep 0.2`: `ok=false` in 216 ms (e2). Pass.
+3. `throw [1, "ñ𝄞"]` comes back intact (e3); a 30 KB string fails in 13 ms (e4). `GLMCP_fnc_cutText` at the real cap (16320) with `𝄞` straddling the boundary keeps 16319 units, and a short text is returned as is (e5). Pass.
+4. A user-level `try`/`catch` still catches its own throw: `ok=true`, `["caught",["mine","ñ"]]` (e6). Pass.
+5. Survived errors, then a throw: the `survived before it:` list in source order, the loop one `×3` (e7). Pass.
+6. No poisoning: after the spawned throw in e2, a `sleep 1` `spawn` Exec returned in 1015 ms with no ScriptError firings at all; `GLMCP_errors` empty, `GLMCP_handles` only the running Exec (e8, e9). Pass.
+7. `read_rpt exec e1`: begin, `uncaught throw: "short"`, end. Pass.
+8. Safety net: `terminate _thisScript` in `spawn` Mode stops the Exec with nothing recorded; it fails in 160 ms with `the engine reported no error` instead of the timeout (e10). Pass.
+
+Regression: a normal result, `nil`, a syntax error, and a runtime abort in both Modes behave as before (e11–e15).
+
+### 2026-11-19 (code review and fixes)
+
+`/code-review` against `main`. Fixed:
+- **Bug**: a thrown value whose `str` is `""` (`throw text ""`, confirmed in-game) was taken as "nothing thrown" and came back `ok=true`, `"nil"`. `fn_exec` now passes the thrown value wrapped in an array (`[]` when nothing was thrown).
+- ADR-0007's Consequences still said that without the EH Execs "behave as before"; it now says an abort fails with no error text, and the update note says the EachFrame check runs without the EH.
+- `fn_sendError`: an explicit `case "abort"` (an unknown kind is logged), and `_entryTexts` (computed once, skipped for a syntax error) instead of a code block named `_entries`.
+- `execute_sqf` description: the thrown value is cut to about 16000 characters.
+- CHANGELOG line moved from Added to Fixed.
+
+Left as is: the identical `try` block in both branches of `fn_exec` (moving it into a shared function would need one more function running user code; the two branches were already accepted), the name `GLMCP_fnc_cutText`, and `fn_sendResult` keeping its own surrogate check (it splits into pieces rather than cutting). Not an issue: `count` on a string counts bytes (6 for `"ñ𝄞"` against 3 units), so `cutText`'s shortcut never skips a needed cut.
+
+Eden check on the fixed build (Arma relaunched), all pass:
+- `throw text ""` fails in `call` (e0) and `spawn` Mode (e2); the RPT shows `uncaught throw:` and the `end` marker.
+- The normal throw (e1), survived errors then a throw (e3), and the safety net (e4, 149 ms) are unchanged.
+- Regression: a user `try`, a normal result and `nil` (e5), a syntax error (e6), a runtime abort (e7), and a survived error in `spawn` Mode (e8).
