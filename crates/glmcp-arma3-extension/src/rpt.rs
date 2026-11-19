@@ -143,12 +143,12 @@ pub const MAX_LINES: u32 = 2000;
 
 /// Note added when an Exec has a begin marker but no end marker. A runtime error aborts the
 /// whole script, so the end marker is never written.
-pub const NO_END_MARKER: &str = "no end marker: the Exec stopped on a script error, is still \
+pub const NO_END_MARKER: &str = "no end marker: the Exec stopped on a Script error, is still \
     running, timed out or was cancelled; lines after begin may belong to other scripts";
 
 /// Note for an Instance started with `-noLogs`: the engine then drops every script line,
 /// `diag_log` and the Exec markers included (seen in a live game, 2026-11-19).
-const NO_LOGS: &str = "this Instance runs with -noLogs; script errors, diag_log output and \
+const NO_LOGS: &str = "this Instance runs with -noLogs; Script errors, diag_log output and \
     Exec markers are not written to the RPT";
 
 /// Applies the filters in order: `exec`, `pattern`, then `lines`. Returns the lines and any

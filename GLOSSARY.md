@@ -58,6 +58,10 @@ _Avoid_: command, job, request (alone)
 **Mode**:
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
 
+**Script error**:
+An error the engine reports while compiling or running an Exec's SQF. It fails the Exec only when it stops the code (a syntax error, or a runtime error that aborts the script); errors the code survives leave the result as it is.
+_Avoid_: SQF error, exception, crash
+
 **Exec marker**:
 A pair of RPT lines the Addon writes just before and just after an Exec runs, carrying its id, so the RPT lines an Exec produced can be found.
 _Avoid_: tag, mark, delimiter
