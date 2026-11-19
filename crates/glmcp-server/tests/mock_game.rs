@@ -46,7 +46,9 @@ impl MockGame {
                             None => Response::Hello { info: Some(game_info()) },
                         },
                         Request::Info => Response::Info { info: Some(game_info()) },
-                        Request::ReadRpt { pattern, lines, .. } => read_rpt_reply(pattern, lines),
+                        Request::ReadRpt { exec, pattern, lines } => {
+                            read_rpt_reply(exec, pattern, lines)
+                        }
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
                             // Like the Extension: an internal id distinct from the client's,
@@ -82,14 +84,16 @@ const NO_RPT: &str = r"no RPT found in C:\Users\me\AppData\Local\Arma 3";
 const RPT_FILE: &str = "Arma3_x64_2026-11-19_10-00-00.rpt";
 
 /// Canned `ReadRpt` replies: pattern `missing` fails like the Extension with no RPT; otherwise
-/// the text echoes the filters, `lines: 1` sets `truncated`, and there is always one note.
-fn read_rpt_reply(pattern: Option<String>, lines: Option<u32>) -> Response {
+/// the text echoes the filters (`exec` on a first line, when given), `lines: 1` sets
+/// `truncated`, and there is always one note.
+fn read_rpt_reply(exec: Option<String>, pattern: Option<String>, lines: Option<u32>) -> Response {
     if pattern.as_deref() == Some("missing") {
         return Response::Error { id: None, message: NO_RPT.into() };
     }
+    let exec = exec.map(|e| format!("exec={e:?}\n")).unwrap_or_default();
     Response::Rpt {
         file: RPT_FILE.into(),
-        text: format!("pattern={pattern:?}\nlines={lines:?} ñ"),
+        text: format!("{exec}pattern={pattern:?}\nlines={lines:?} ñ"),
         truncated: lines == Some(1),
         notes: vec!["note one".into()],
     }
@@ -315,7 +319,26 @@ mod tools {
     }
 
     fn rpt_params(pattern: Option<&str>, lines: Option<u32>) -> Parameters<ReadRptParams> {
-        Parameters(ReadRptParams { instance: None, pattern: pattern.map(String::from), lines })
+        Parameters(ReadRptParams {
+            instance: None,
+            exec: None,
+            pattern: pattern.map(String::from),
+            lines,
+        })
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_passes_exec_to_the_extension() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let p = Parameters(ReadRptParams {
+            instance: None,
+            exec: Some("e42".into()),
+            pattern: Some("Error".into()),
+            lines: Some(5),
+        });
+        let t = text(&server(game.port).read_rpt(p).await.unwrap());
+        assert!(t.contains("exec=\"e42\"\npattern=Some(\"Error\")\nlines=Some(5)"), "{t}");
+        game.stop().await;
     }
 
     #[tokio::test]

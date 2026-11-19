@@ -71,8 +71,8 @@ Tools Claude will see:
 |---|---|
 | `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, version. |
 | `list_instances` | Configured instances and whether they are connected. |
-| `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). |
-| `read_rpt` | Returns the last lines of the instance's own RPT (`pattern`: case-insensitive substring; `lines`: default 200, maximum 2000). |
+| `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). Every result that reached the game, success or error, ends with an `exec: e<n>` line: the Exec id. |
+| `read_rpt` | Returns the last lines of the instance's own RPT (`exec`: only one Exec's lines, e.g. `e42`; `pattern`: case-insensitive substring; `lines`: default 200, maximum 2000). Filters apply in that order. |
 
 **Reading the RPT:** `read_rpt` lets Claude read script errors and `diag_log` output itself, also on a
 remote Dedicated server. The Extension finds its own process's RPT in `%LOCALAPPDATA%\Arma 3`: the newest
@@ -80,6 +80,13 @@ remote Dedicated server. The Extension finds its own process's RPT in `%LOCALAPP
 never read each other's file. Only the last 8 MB are searched and at most 64 KB are returned (the last
 lines; the reply says when it was truncated). Reads never touch the game thread. The Extension's log file
 records each read (filters used, bytes returned), never RPT text.
+
+**One Exec's lines:** every Exec writes `[GLMCP] exec e<n> begin` to the RPT just before the code runs
+and `[GLMCP] exec e<n> end` just after, so you can also find them by eye. `read_rpt` with `exec: "e42"`
+returns the lines from that Exec's begin marker to its end marker (the last run if the id appears twice).
+In `spawn` mode other scheduled scripts can write between the markers. A script that timed out or was
+cancelled has no end marker: the lines then run to the end of the file, with a note. An id that is not in
+the RPT (an earlier game run, or beyond the last 8 MB) is an error saying which.
 
 The game can be opened and closed while Claude Code is running: the MCP server reconnects on its own.
 
@@ -111,7 +118,7 @@ claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance server=127.0.0.
 
 ## Known limitations
 
-- SQF syntax and runtime errors are not reported as errors: they usually show up as `"nil"`. Ask Claude to check the RPT with `read_rpt`.
+- SQF syntax and runtime errors are not reported as errors: they usually show up as `"nil"`. Claude can read that Exec's errors with `read_rpt` and its `exec:` id.
 - `call` mode does not allow suspension (`sleep`, `waitUntil`) and stops `while` loops after 10,000 iterations.
 - **Warning:** this is remote code execution inside the game. Do not expose the port to the Internet.
 

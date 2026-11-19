@@ -23,7 +23,7 @@ Modes:\n\
 - \"spawn\": scheduled. Allows `sleep`/`waitUntil`; the tool waits until the script finishes or `timeout_ms` expires (then the script is terminated).\n\
 \n\
 Notes:\n\
-- Syntax and runtime errors are not reported as errors: they usually show up as \"nil\" or an unexpected value. Validate assumptions by returning explicit values (e.g. `[_a, _b]`).\n\
+- Syntax and runtime errors usually show up as \"nil\" or an unexpected value, not as tool errors. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
 
@@ -56,6 +56,9 @@ pub struct InstanceParams {
 pub struct ReadRptParams {
     /// Instance name (see list_instances). Defaults to the first configured instance.
     pub instance: Option<String>,
+    /// Exec id from an execute_sqf result (its `exec:` line, e.g. "e42"): keep only the lines
+    /// written while that Exec ran, between its begin and end markers.
+    pub exec: Option<String>,
     /// Keep only lines containing this text (case-insensitive substring, not a regex).
     pub pattern: Option<String>,
     /// How many of the last matching lines to return. Default 200, maximum 2000.
@@ -64,8 +67,10 @@ pub struct ReadRptParams {
 
 const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 3 report file: script errors with expression, position and file/line, diag_log output, engine messages). Works for a remote dedicated server too.\n\
 \n\
+- `exec`: an Exec id from an execute_sqf result (its `exec:` line, e.g. \"e42\"): keep only the lines that Exec wrote, from its `[GLMCP] exec e42 begin` marker to its `end` marker. With no end marker (still running, timed out or cancelled) the lines run to the end of the file and a note says later lines may belong to other scripts. In \"spawn\" mode other scheduled scripts can write between the markers too.\n\
 - `pattern`: keep only lines containing this text (case-insensitive substring), e.g. \"Error\" or your own diag_log tag.\n\
 - `lines`: how many of the last (matching) lines to return; default 200, maximum 2000.\n\
+Filters apply in that order: `exec`, then `pattern`, then `lines`.\n\
 \n\
 Only the last 8 MB of the file are searched and at most 64 KB are returned (the last lines); the reply says when it was truncated, so narrow the query with `pattern` or `lines`.";
 
@@ -167,7 +172,7 @@ impl ArmaServer {
             Ok(c) => c,
             Err(e) => return Ok(e),
         };
-        Ok(match client.read_rpt(None, p.pattern, p.lines).await {
+        Ok(match client.read_rpt(p.exec, p.pattern, p.lines).await {
             Ok(r) => {
                 let mut out = format!("rpt: {}\n", r.file);
                 for note in &r.notes {
