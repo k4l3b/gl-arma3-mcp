@@ -131,3 +131,11 @@ The Extension reads its own process's RPT and serves it over the Session, so it 
 - Exec marker precision: exact in `call` Mode (unscheduled code finishes within one frame), approximate in `spawn` Mode (other scheduled scripts can write in between).
 - `e<n>` ids are unique per Extension across Sessions, and the counter lives exactly as long as the RPT (both per process), so ids are unique within one RPT.
 - No ADR: every decision here is cheap to reverse.
+
+## Comments
+
+### 2026-11-19
+
+All four tickets in `.scratch/beta-04-rpt/issues/` implemented on `feat/beta-04-rpt` (PR #16, tip `653f4b9`). Pending: Eden checks of tickets 02 and 04.
+
+`/code-review` (Standards + Spec) on `feat/beta-04-rpt`: no hard violations, no missing requirement. Fixed in `653f4b9` (merge of 97ec2ca..721f1d6): off-by-one in `read_tail` for a file exactly one byte over 8 MB; LF restored in `tests/log_file.rs`; `windows-sys` moved to workspace deps; Game client / Dedicated server wording; 8 MB/64 KB derived from constants; Exec marker sites cross-referenced; README `exec:` line wording; dropped needless `serde(default)` and an always-`Some` `Option`. Deliberately left: a shared filter struct for `GameClient::read_rpt` and moving RPT tests out of the Session seam (spec mandates testing at the Session seam; cheap to revisit).

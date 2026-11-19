@@ -21,3 +21,11 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Protocol (shared cra
 - [ ] `.\check.ps1` passes.
 - [ ] README documents `read_rpt`; `CHANGELOG.md` line under `## Unreleased`.
 - [ ] Demo (user, Eden): `read_rpt` with `pattern: "GLMCP"` shows the `[GLMCP] ready ->` lines of the running Game client.
+
+## Comments
+
+### 2026-11-19
+
+Implemented in `9daf85b`, merged `c974130` into `feat/beta-04-rpt` (PR #16). `.\check.ps1` passes. Adds `windows-sys` for `GetProcessTimes`/`GetCommandLineW`; start-time tolerance 1 s. Pending: the user's Eden demo (`read_rpt` with `pattern: "GLMCP"` shows the `[GLMCP] ready ->` lines).
+
+`/code-review` (Standards + Spec) on `feat/beta-04-rpt`: no hard violations, no missing requirement. Fixed in `653f4b9` (merge of 97ec2ca..721f1d6): off-by-one in `read_tail` for a file exactly one byte over 8 MB; LF restored in `tests/log_file.rs`; `windows-sys` moved to workspace deps; Game client / Dedicated server wording; 8 MB/64 KB derived from constants; Exec marker sites cross-referenced; README `exec:` line wording; dropped needless `serde(default)` and an always-`Some` `Option`. Deliberately left: a shared filter struct for `GameClient::read_rpt` and moving RPT tests out of the Session seam (spec mandates testing at the Session seam; cheap to revisit).

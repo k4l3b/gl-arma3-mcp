@@ -6,7 +6,7 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Protocol (shared cra
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] `Response::Exec` carries the internal Exec id as an optional string field; it is set whenever the Extension assigned one (absent for Execs refused before dispatch, e.g. "game not ready").
 - [ ] `PROTOCOL_VERSION` is 2; a `hello` with protocol 1 is refused as today.
@@ -15,3 +15,11 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Protocol (shared cra
 - [ ] Tests: protocol round trip of the new field; an Extension Session exec test asserts the id; a `MockGame` test asserts the id reaches the `GameClient` caller and the tool output.
 - [ ] `.\check.ps1` passes.
 - [ ] `CHANGELOG.md` line under `## Unreleased`.
+
+## Comments
+
+### 2026-11-19
+
+Implemented in `ba3e4a7`, merged `160b502` into `feat/beta-04-rpt` (PR #16). `.\check.ps1` passes. All checks passed.
+
+`/code-review` (Standards + Spec) on `feat/beta-04-rpt`: no hard violations, no missing requirement. Fixed in `653f4b9` (merge of 97ec2ca..721f1d6): off-by-one in `read_tail` for a file exactly one byte over 8 MB; LF restored in `tests/log_file.rs`; `windows-sys` moved to workspace deps; Game client / Dedicated server wording; 8 MB/64 KB derived from constants; Exec marker sites cross-referenced; README `exec:` line wording; dropped needless `serde(default)` and an always-`Some` `Option`. Deliberately left: a shared filter struct for `GameClient::read_rpt` and moving RPT tests out of the Session seam (spec mandates testing at the Session seam; cheap to revisit).
