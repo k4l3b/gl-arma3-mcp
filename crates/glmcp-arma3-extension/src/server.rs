@@ -1055,6 +1055,122 @@ mod tests {
                 other => panic!("unexpected {other:?}"),
             }
         }
+
+        /// The `exec` filter (ticket 04).
+        mod exec_filter {
+            use super::*;
+
+            /// Sends `ReadRpt` with all three filters to a client whose only RPT holds `text`.
+            async fn read_exec(
+                text: &str,
+                exec: &str,
+                pattern: Option<&str>,
+                lines: Option<u32>,
+            ) -> Response {
+                let (dir, rpts) = appdata();
+                write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+                read_exec_in(facts(dir.path(), CLIENT_EXE), exec, pattern, lines).await
+            }
+
+            async fn read_exec_in(
+                facts: ProcessFacts,
+                exec: &str,
+                pattern: Option<&str>,
+                lines: Option<u32>,
+            ) -> Response {
+                let (shared, link) = shared_with(facts, Log::disabled());
+                let mut c = connect(&shared, &link);
+                hello(&mut c, None).await;
+                c.send(&Request::ReadRpt {
+                    exec: Some(exec.into()),
+                    pattern: pattern.map(String::from),
+                    lines,
+                })
+                .await;
+                c.recv().await.unwrap()
+            }
+
+            const TWO_EXECS: &str = "before\r\n\
+                10:00:01 \"[GLMCP] exec e1 begin\"\r\n\
+                10:00:01 Error in expression <foo>\r\n\
+                10:00:01 \"[GLMCP] exec e1 end\"\r\n\
+                between\r\n\
+                10:00:02 \"[GLMCP] exec e10 begin\"\r\n\
+                10:00:02 \"mine\"\r\n\
+                10:00:02 \"[GLMCP] exec e10 end\"\r\n\
+                after\r\n";
+
+            #[tokio::test]
+            async fn exec_keeps_the_lines_between_its_markers() {
+                let (_, text, truncated, notes) = rpt(read_exec(TWO_EXECS, "e1", None, None).await);
+                assert_eq!(
+                    text,
+                    "10:00:01 \"[GLMCP] exec e1 begin\"\n\
+                     10:00:01 Error in expression <foo>\n\
+                     10:00:01 \"[GLMCP] exec e1 end\""
+                );
+                assert!(!truncated);
+                assert!(notes.is_empty(), "{notes:?}");
+            }
+
+            #[tokio::test]
+            async fn exec_then_pattern_then_lines_stack() {
+                let body: String = (1..=30)
+                    .map(|i| format!("{} {i}\r\n", if i % 2 == 0 { "Error" } else { "info" }))
+                    .collect();
+                let text = format!(
+                    "Error outside\r\n\"[GLMCP] exec e42 begin\"\r\n{body}\
+                     \"[GLMCP] exec e42 end\"\r\nError outside after\r\n"
+                );
+                let (_, text, ..) = rpt(read_exec(&text, "e42", Some("error"), Some(3)).await);
+                assert_eq!(text, "Error 26\nError 28\nError 30");
+            }
+
+            #[tokio::test]
+            async fn the_last_begin_marker_wins() {
+                let text = "\"[GLMCP] exec e5 begin\"\r\nold\r\n\"[GLMCP] exec e5 end\"\r\n\
+                    \"[GLMCP] exec e5 begin\"\r\nnew\r\n\"[GLMCP] exec e5 end\"\r\ntail\r\n";
+                let (_, text, ..) = rpt(read_exec(text, "e5", None, None).await);
+                assert_eq!(text, "\"[GLMCP] exec e5 begin\"\nnew\n\"[GLMCP] exec e5 end\"");
+            }
+
+            #[tokio::test]
+            async fn begin_without_end_runs_to_the_end_of_the_file_with_a_note() {
+                let text = "before\r\n\"[GLMCP] exec e7 begin\"\r\nmine\r\nsomeone else\r\n";
+                let (_, text, _, notes) = rpt(read_exec(text, "e7", None, None).await);
+                assert_eq!(text, "\"[GLMCP] exec e7 begin\"\nmine\nsomeone else");
+                assert_eq!(
+                    notes,
+                    vec![
+                        "no end marker: the Exec is still running, timed out or was cancelled; \
+                         lines after begin may belong to other scripts"
+                            .to_string()
+                    ]
+                );
+            }
+
+            fn error_message(resp: Response) -> String {
+                match resp {
+                    Response::Error { message, .. } => message,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_in_a_file_that_fitted_the_window() {
+                // `e1`'s markers must not match `e10`'s.
+                let text = "\"[GLMCP] exec e10 begin\"\r\n\"[GLMCP] exec e10 end\"\r\n";
+                let message = error_message(read_exec(text, "e1", None, None).await);
+                assert_eq!(message, "Exec e1 not found in this RPT");
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_in_a_file_larger_than_the_window() {
+                let (_dir, facts) = larger_than_window();
+                let message = error_message(read_exec_in(facts, "e42", None, None).await);
+                assert_eq!(message, "Exec e42 not found in the last 8 MB of the RPT");
+            }
+        }
     }
 
     #[tokio::test]
