@@ -94,7 +94,6 @@ pub enum Response {
         file: String,
         text: String,
         truncated: bool,
-        #[serde(default)]
         notes: Vec<String>,
     },
     Error {

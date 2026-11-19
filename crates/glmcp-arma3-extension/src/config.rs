@@ -69,12 +69,12 @@ impl Config {
 
     /// `log_dir` with a relative path resolved against the folder of `config_path`.
     pub fn resolved_log_dir(&self, config_path: &Path) -> Option<PathBuf> {
-        resolve(self.log_dir.as_ref()?, config_path)
+        self.log_dir.as_deref().map(|d| resolve(d, config_path))
     }
 
     /// `rpt_dir` with a relative path resolved against the folder of `config_path`.
     pub fn resolved_rpt_dir(&self, config_path: &Path) -> Option<PathBuf> {
-        resolve(self.rpt_dir.as_ref()?, config_path)
+        self.rpt_dir.as_deref().map(|d| resolve(d, config_path))
     }
 
     pub fn port_for(&self, is_dedicated: bool) -> u16 {
@@ -87,8 +87,8 @@ impl Config {
 }
 
 /// `dir` resolved against the folder of `config_path`; `join` keeps an absolute `dir` as is.
-fn resolve(dir: &Path, config_path: &Path) -> Option<PathBuf> {
-    Some(config_path.parent().map_or_else(|| dir.to_path_buf(), |p| p.join(dir)))
+fn resolve(dir: &Path, config_path: &Path) -> PathBuf {
+    config_path.parent().map_or_else(|| dir.to_path_buf(), |p| p.join(dir))
 }
 
 /// Looks for the config next to the DLL first, then in the game's working directory.
