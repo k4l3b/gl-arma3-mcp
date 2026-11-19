@@ -19,6 +19,8 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Extra time on top of the execution timeout for the extension to report it.
 const EXEC_GRACE: Duration = Duration::from_secs(2);
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
+/// Reading up to 8 MB of RPT from disk.
+const READ_RPT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
@@ -47,10 +49,26 @@ impl std::error::Error for ClientError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecReply {
+    /// The Extension's internal Exec id (`e<n>`); `None` when the Exec was refused before
+    /// one was assigned.
+    pub exec_id: Option<String>,
     pub ok: bool,
     pub result: Option<String>,
     pub error: Option<String>,
     pub duration_ms: u64,
+}
+
+/// The selected lines of an Instance's RPT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RptReply {
+    /// The RPT's file name.
+    pub file: String,
+    /// The lines, joined with `\n`.
+    pub text: String,
+    /// The Extension's size cap dropped earlier lines.
+    pub truncated: bool,
+    /// Warnings for the reader (e.g. `-noLogs`).
+    pub notes: Vec<String>,
 }
 
 /// Why a request failed: no Session could be opened (nothing was sent), or the request
@@ -128,8 +146,10 @@ impl GameClient {
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
         let result = match self.request(&req, wait).await {
-            Ok(Response::Exec { id: rid, ok, result, error, duration_ms }) if rid == id => {
-                Ok(ExecReply { ok, result, error, duration_ms })
+            Ok(Response::Exec { id: rid, exec_id, ok, result, error, duration_ms })
+                if rid == id =>
+            {
+                Ok(ExecReply { exec_id, ok, result, error, duration_ms })
             }
             Ok(other) => Err(Failure::Request(unexpected(&other))),
             Err(f) => Err(f),
@@ -152,6 +172,34 @@ impl GameClient {
                 Err(Failure::Request(e)) => e.to_string(),
             };
             format!("exec {id} {} timeout={timeout_ms}ms {outcome}", mode.as_str())
+        });
+        result.map_err(ClientError::from)
+    }
+
+    /// The tail of the Instance's RPT; the filters stack `exec` → `pattern` → `lines`.
+    /// `Remote` carries the Extension's reason when it cannot read it (e.g. no RPT found).
+    pub async fn read_rpt(
+        &self,
+        exec: Option<String>,
+        pattern: Option<String>,
+        lines: Option<u32>,
+    ) -> Result<RptReply, ClientError> {
+        let req = Request::ReadRpt { exec, pattern, lines };
+        let result = match self.request(&req, READ_RPT_TIMEOUT).await {
+            Ok(Response::Rpt { file, text, truncated, notes }) => {
+                Ok(RptReply { file, text, truncated, notes })
+            }
+            Ok(other) => Err(Failure::Request(unexpected(&other))),
+            Err(f) => Err(f),
+        };
+        // RPT text never reaches the log: only its size.
+        self.event(|| match &result {
+            Ok(r) => {
+                let truncated = if r.truncated { " (truncated)" } else { "" };
+                format!("read_rpt ok: {} bytes{truncated}", r.text.len())
+            }
+            Err(Failure::NoSession(_)) => "read_rpt not connected (no session)".into(),
+            Err(Failure::Request(e)) => format!("read_rpt failed: {e}"),
         });
         result.map_err(ClientError::from)
     }
@@ -238,6 +286,7 @@ fn unexpected(resp: &Response) -> ClientError {
         Response::Hello { .. } => "hello".to_string(),
         Response::Info { .. } => "info".to_string(),
         Response::Exec { id, .. } => format!("exec {id}"),
+        Response::Rpt { .. } => "rpt".to_string(),
         Response::Error { .. } => "error".to_string(),
     };
     ClientError::Protocol(format!("unexpected reply: {what}"))

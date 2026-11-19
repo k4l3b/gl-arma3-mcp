@@ -6,7 +6,7 @@ pub mod log;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// How the SQF code is executed in the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +56,14 @@ pub enum Request {
         timeout_ms: u64,
     },
     Info,
+    /// The tail of the Instance's own RPT. Filters stack in this order: `exec` (the lines
+    /// between that Exec's markers), `pattern` (case-insensitive substring), `lines` (keep the
+    /// last N; the Extension applies a default and a maximum).
+    ReadRpt {
+        exec: Option<String>,
+        pattern: Option<String>,
+        lines: Option<u32>,
+    },
 }
 
 /// Messages sent by the extension to the MCP server.
@@ -63,10 +71,35 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
-    Hello { info: Option<GameInfo> },
-    Info { info: Option<GameInfo> },
-    Exec { id: u64, ok: bool, result: Option<String>, error: Option<String>, duration_ms: u64 },
-    Error { id: Option<u64>, message: String },
+    Hello {
+        info: Option<GameInfo>,
+    },
+    Info {
+        info: Option<GameInfo>,
+    },
+    /// `exec_id` is the Extension's internal Exec id (`e<n>`), absent when the Exec was refused
+    /// before one was assigned (e.g. "game not ready").
+    Exec {
+        id: u64,
+        exec_id: Option<String>,
+        ok: bool,
+        result: Option<String>,
+        error: Option<String>,
+        duration_ms: u64,
+    },
+    /// Reply to `ReadRpt`: the selected lines joined with `\n`. `file` is the RPT's file name,
+    /// `truncated` says the size cap dropped earlier lines, `notes` are warnings for the reader.
+    /// A failed read (e.g. no RPT found) is an `Error` instead.
+    Rpt {
+        file: String,
+        text: String,
+        truncated: bool,
+        notes: Vec<String>,
+    },
+    Error {
+        id: Option<u64>,
+        message: String,
+    },
 }
 
 /// Serializes a message as a single JSON line terminated by `\n`.
@@ -118,6 +151,12 @@ mod tests {
             Request::Hello { protocol: PROTOCOL_VERSION, token: None },
             Request::Exec { id: 1, code: "1+1".into(), mode: ExecMode::Call, timeout_ms: 5 },
             Request::Info,
+            Request::ReadRpt { exec: None, pattern: None, lines: None },
+            Request::ReadRpt {
+                exec: Some("e42".into()),
+                pattern: Some("Error \"ñ\"".into()),
+                lines: Some(20),
+            },
         ];
         for r in requests {
             assert_eq!(decode_line::<Request>(&encode_line(&r)).unwrap(), r);
@@ -128,6 +167,7 @@ mod tests {
             Response::Info { info: Some(info()) },
             Response::Exec {
                 id: 2,
+                exec_id: Some("e42".into()),
                 ok: true,
                 result: Some("2".into()),
                 error: None,
@@ -135,10 +175,23 @@ mod tests {
             },
             Response::Exec {
                 id: 3,
+                exec_id: None,
                 ok: false,
                 result: None,
                 error: Some("timeout".into()),
                 duration_ms: 9,
+            },
+            Response::Rpt {
+                file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
+                text: "a\nb ñ".into(),
+                truncated: true,
+                notes: vec!["started with -noLogs".into()],
+            },
+            Response::Rpt {
+                file: "f.rpt".into(),
+                text: String::new(),
+                truncated: false,
+                notes: vec![],
             },
             Response::Error { id: None, message: "unauthorized".into() },
             Response::Error { id: Some(4), message: "x".into() },
@@ -146,6 +199,32 @@ mod tests {
         for r in responses {
             assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
         }
+    }
+
+    #[test]
+    fn exec_response_carries_the_internal_exec_id() {
+        let line = encode_line(&Response::Exec {
+            id: 1,
+            exec_id: Some("e42".into()),
+            ok: true,
+            result: Some("2".into()),
+            error: None,
+            duration_ms: 0,
+        });
+        assert!(line.contains("\"exec_id\":\"e42\""), "{line}");
+    }
+
+    #[test]
+    fn read_rpt_filters_are_optional_on_the_wire() {
+        assert_eq!(
+            decode_line::<Request>("{\"op\":\"read_rpt\"}").unwrap(),
+            Request::ReadRpt { exec: None, pattern: None, lines: None }
+        );
+    }
+
+    #[test]
+    fn protocol_version_is_2() {
+        assert_eq!(PROTOCOL_VERSION, 2);
     }
 
     #[test]

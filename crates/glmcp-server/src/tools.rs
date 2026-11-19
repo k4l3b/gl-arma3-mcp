@@ -11,7 +11,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, t
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::client::GameClient;
+use crate::client::{ClientError, GameClient};
 use crate::instances::InstanceSpec;
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 10_000;
@@ -23,7 +23,7 @@ Modes:\n\
 - \"spawn\": scheduled. Allows `sleep`/`waitUntil`; the tool waits until the script finishes or `timeout_ms` expires (then the script is terminated).\n\
 \n\
 Notes:\n\
-- Syntax and runtime errors are not reported as errors: they usually show up as \"nil\" or an unexpected value. Validate assumptions by returning explicit values (e.g. `[_a, _b]`).\n\
+- Syntax and runtime errors usually show up as \"nil\" or an unexpected value, not as tool errors. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
 
@@ -51,6 +51,32 @@ pub struct InstanceParams {
     /// Instance name (see list_instances). Defaults to the first configured instance.
     pub instance: Option<String>,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ReadRptParams {
+    /// Instance name (see list_instances). Defaults to the first configured instance.
+    pub instance: Option<String>,
+    /// Exec id from an execute_sqf result (its `exec:` line, e.g. "e42"): keep only the lines
+    /// written while that Exec ran, between its begin and end markers.
+    pub exec: Option<String>,
+    /// Keep only lines containing this text (case-insensitive substring, not a regex).
+    pub pattern: Option<String>,
+    /// How many of the last matching lines to return. Default 200, maximum 2000.
+    pub lines: Option<u32>,
+}
+
+const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 3 report file: script errors with expression, position and file/line, diag_log output, engine messages). Works for a remote dedicated server too.\n\
+\n\
+- `exec`: an Exec id from an execute_sqf result (its `exec:` line, e.g. \"e42\"): keep only the lines that Exec wrote, from its `[GLMCP] exec e42 begin` marker to its `end` marker. With no end marker (the code stopped on a runtime error, is still running, timed out or was cancelled) the lines run to the end of the file and a note says later lines may belong to other scripts. In \"spawn\" mode other scheduled scripts can write between the markers too.\n\
+- `pattern`: keep only lines containing this text (case-insensitive substring), e.g. \"Error\" or your own diag_log tag.\n\
+- `lines`: how many of the last (matching) lines to return; default 200, maximum 2000.\n\
+Filters apply in that order: `exec`, then `pattern`, then `lines`.\n\
+\n\
+Only the last 8 MB of the file are searched and at most 64 KB are returned (the last lines); the reply says when it was truncated, so narrow the query with `pattern` or `lines`.";
+
+/// Says the reply was cut by the size cap.
+const RPT_TRUNCATED_NOTE: &str =
+    "truncated: only the last 64 KB are shown; narrow the query with pattern or lines.";
 
 #[derive(Clone)]
 pub struct ArmaServer {
@@ -107,16 +133,15 @@ impl ArmaServer {
         };
         let timeout_ms = p.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
         Ok(match client.exec(p.code, mode, timeout_ms).await {
-            Ok(r) if r.ok => success(format!(
-                "{}\n\nduration: {} ms",
-                r.result.unwrap_or_default(),
-                r.duration_ms
-            )),
-            Ok(r) => error(format!(
-                "{}\n\nduration: {} ms",
-                r.error.unwrap_or_else(|| "unknown error".into()),
-                r.duration_ms
-            )),
+            Ok(r) => {
+                let exec = r.exec_id.map(|e| format!("exec: {e}\n")).unwrap_or_default();
+                let trailer = format!("\n\n{exec}duration: {} ms", r.duration_ms);
+                if r.ok {
+                    success(format!("{}{trailer}", r.result.unwrap_or_default()))
+                } else {
+                    error(format!("{}{trailer}", r.error.unwrap_or_else(|| "unknown error".into())))
+                }
+            }
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
         })
     }
@@ -134,6 +159,34 @@ impl ArmaServer {
         };
         Ok(match client.info().await {
             Ok(info) => success(pretty(&json!({ "instance": client.spec.name, "info": info }))),
+            Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
+        })
+    }
+
+    #[tool(description = READ_RPT_DESCRIPTION)]
+    pub async fn read_rpt(
+        &self,
+        Parameters(p): Parameters<ReadRptParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let client = match self.instance(p.instance.as_deref()) {
+            Ok(c) => c,
+            Err(e) => return Ok(e),
+        };
+        Ok(match client.read_rpt(p.exec, p.pattern, p.lines).await {
+            Ok(r) => {
+                let mut out = format!("rpt: {}\n", r.file);
+                for note in &r.notes {
+                    out.push_str(&format!("note: {note}\n"));
+                }
+                out.push('\n');
+                out.push_str(if r.text.is_empty() { "(no matching lines)" } else { &r.text });
+                if r.truncated {
+                    out.push_str(&format!("\n\n{RPT_TRUNCATED_NOTE}"));
+                }
+                success(out)
+            }
+            // The Extension's own reason, e.g. "no RPT found in <folder>".
+            Err(ClientError::Remote(m)) => error(format!("instance {:?}: {m}", client.spec.name)),
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
         })
     }
@@ -168,7 +221,7 @@ impl ServerHandler for ArmaServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("glmcp-arma3-server", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code. Prefer small, verifiable snippets that return explicit values.",
+            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
         )
     }
 }

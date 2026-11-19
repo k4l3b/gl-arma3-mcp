@@ -16,6 +16,7 @@ use crate::config::may_execute;
 use crate::link::GameLink;
 use crate::log::Log;
 use crate::pending::{Outcome, Pending};
+use crate::rpt::{self, Filters, ProcessFacts};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -28,17 +29,20 @@ pub struct Shared {
     pub info: RwLock<Option<GameInfo>>,
     pub token: Option<String>,
     pub log: Log,
+    /// Where this process's RPT is (`read_rpt`).
+    pub facts: Arc<ProcessFacts>,
     /// Numbers Sessions in the log (`s0`, `s1`…).
     next_session: AtomicU64,
 }
 
 impl Shared {
-    pub fn new(token: Option<String>, log: Log) -> Self {
+    pub fn new(token: Option<String>, log: Log, facts: ProcessFacts) -> Self {
         Self {
             pending: Pending::default(),
             info: RwLock::new(None),
             token,
             log,
+            facts: Arc::new(facts),
             next_session: AtomicU64::new(0),
         }
     }
@@ -114,6 +118,13 @@ where
             Ok(Request::Info) => {
                 let _ = tx.send(Response::Info { info: shared.info() });
             }
+            Ok(Request::ReadRpt { exec, pattern, lines }) => {
+                let (shared, tx, session) = (shared.clone(), tx.clone(), session.clone());
+                let filters = Filters { exec, pattern, lines };
+                tokio::spawn(async move {
+                    let _ = tx.send(read_rpt(&shared, &session, filters).await);
+                });
+            }
             Ok(Request::Hello { .. }) => {
                 let _ = tx.send(Response::Error { id: None, message: "already greeted".into() });
             }
@@ -154,9 +165,14 @@ async fn execute(
             };
             format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
         });
+        let exec_id = exec_id.map(String::from);
         match result {
-            Ok(r) => Response::Exec { id, ok: true, result: Some(r), error: None, duration_ms },
-            Err(e) => Response::Exec { id, ok: false, result: None, error: Some(e), duration_ms },
+            Ok(r) => {
+                Response::Exec { id, exec_id, ok: true, result: Some(r), error: None, duration_ms }
+            }
+            Err(e) => {
+                Response::Exec { id, exec_id, ok: false, result: None, error: Some(e), duration_ms }
+            }
         }
     };
 
@@ -189,6 +205,37 @@ async fn execute(
             finish(some_id, Err(format!("timeout after {timeout_ms} ms")), false)
         }
     }
+}
+
+/// Reads the RPT on a blocking task: the file can be large and the disk slow.
+/// Logged as metadata only: which filters were used and how much was returned, never RPT text.
+async fn read_rpt(shared: &Arc<Shared>, session: &str, filters: Filters) -> Response {
+    let used = describe_filters(&filters);
+    let facts = shared.facts.clone();
+    let task = tokio::task::spawn_blocking(move || rpt::read_rpt(&facts, &filters));
+    let result = task.await.unwrap_or_else(|e| Err(format!("RPT read failed: {e}")));
+    match result {
+        Ok(r) => {
+            shared.log.event(|| {
+                let truncated = if r.truncated { " (truncated)" } else { "" };
+                let (bytes, file) = (r.text.len(), &r.file);
+                format!("session {session} read_rpt {used}: {bytes} bytes from {file}{truncated}")
+            });
+            Response::Rpt { file: r.file, text: r.text, truncated: r.truncated, notes: r.notes }
+        }
+        Err(message) => {
+            shared.log.event(|| format!("session {session} read_rpt failed: {message}"));
+            Response::Error { id: None, message }
+        }
+    }
+}
+
+/// `exec=e42 pattern=yes lines=200`: the pattern itself is not logged, it may quote RPT text.
+fn describe_filters(f: &Filters) -> String {
+    let exec = f.exec.as_deref().map(|e| format!("exec={e} ")).unwrap_or_default();
+    let pattern = if f.pattern.is_some() { "yes" } else { "no" };
+    let lines = f.lines.map_or_else(|| "default".to_string(), |n| n.to_string());
+    format!("{exec}pattern={pattern} lines={lines}")
 }
 
 /// Binds `addr` and serves connections on a dedicated thread with its own tokio runtime.
@@ -277,12 +324,23 @@ mod tests {
         }
     }
 
+    /// Facts for tests that never read the RPT.
+    fn no_facts() -> ProcessFacts {
+        ProcessFacts {
+            command_line: String::new(),
+            exe_path: "arma3_x64.exe".into(),
+            started_at: chrono::Local::now(),
+            local_app_data: None,
+            rpt_dir: None,
+        }
+    }
+
     fn setup(
         token: Option<&str>,
         info: Option<GameInfo>,
         responder: Option<Responder>,
     ) -> (Arc<Shared>, Arc<FakeLink>) {
-        let shared = Arc::new(Shared::new(token.map(String::from), Log::disabled()));
+        let shared = Arc::new(Shared::new(token.map(String::from), Log::disabled(), no_facts()));
         *shared.info.write().unwrap() = info;
         let link =
             Arc::new(FakeLink { sent: Mutex::new(vec![]), shared: OnceLock::new(), responder });
@@ -297,7 +355,7 @@ mod tests {
     ) -> (Arc<Shared>, Arc<FakeLink>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let log = Log::open(dir.path(), "client", chrono::Local::now(), None).unwrap();
-        let shared = Arc::new(Shared::new(token.map(String::from), log));
+        let shared = Arc::new(Shared::new(token.map(String::from), log, no_facts()));
         *shared.info.write().unwrap() = Some(info(false, true));
         let link =
             Arc::new(FakeLink { sent: Mutex::new(vec![]), shared: OnceLock::new(), responder });
@@ -447,20 +505,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn protocol_1_is_refused() {
+        let (shared, link) = setup(None, None, None);
+        let mut c = connect(&shared, &link);
+        c.send(&Request::Hello { protocol: 1, token: None }).await;
+        assert_eq!(
+            c.recv().await,
+            Some(Response::Error { id: None, message: "protocol mismatch".into() })
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_ids_count_up_across_sessions() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
+        let mut a = connect(&shared, &link);
+        let mut b = connect(&shared, &link);
+        hello(&mut a, None).await;
+        hello(&mut b, None).await;
+        a.send(&exec(1, "1", 1000)).await;
+        let ida = match a.recv().await.unwrap() {
+            Response::Exec { exec_id, .. } => exec_id.unwrap(),
+            other => panic!("unexpected {other:?}"),
+        };
+        b.send(&exec(1, "1", 1000)).await;
+        let idb = match b.recv().await.unwrap() {
+            Response::Exec { exec_id, .. } => exec_id.unwrap(),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_ne!(ida, idb);
+    }
+
+    #[tokio::test]
     async fn exec_roundtrip_call() {
         let (shared, link) =
             setup(None, Some(info(false, true)), Some(Box::new(|_| Some("[1,2]".into()))));
         let mut c = connect(&shared, &link);
         hello(&mut c, None).await;
         c.send(&exec(42, "[1,2]", 1000)).await;
-        match c.recv().await.unwrap() {
-            Response::Exec { id, ok, result, error, .. } => {
+        let exec_id = match c.recv().await.unwrap() {
+            Response::Exec { id, exec_id, ok, result, error, .. } => {
                 assert_eq!((id, ok, result, error), (42, true, Some("[1,2]".into()), None));
+                exec_id
             }
             other => panic!("unexpected {other:?}"),
-        }
+        };
         let sent = link.sent.lock().unwrap();
         assert_eq!(sent[0].1[1], "call");
+        // The id the game was given is the one the MCP server sees.
+        assert_eq!(exec_id.as_deref(), Some(sent[0].1[0].as_str()));
+        assert!(sent[0].1[0].starts_with('e'));
     }
 
     #[tokio::test]
@@ -485,15 +579,17 @@ mod tests {
         let mut c = connect(&shared, &link);
         hello(&mut c, None).await;
         c.send(&exec(5, "waitUntil {false}", 50)).await;
-        match c.recv().await.unwrap() {
-            Response::Exec { ok, error, .. } => {
+        let returned_id = match c.recv().await.unwrap() {
+            Response::Exec { exec_id, ok, error, .. } => {
                 assert!(!ok);
                 assert!(error.unwrap().starts_with("timeout"));
+                exec_id
             }
             other => panic!("unexpected {other:?}"),
-        }
+        };
         let sent = link.sent.lock().unwrap();
         let exec_id = sent[0].1[0].clone();
+        assert_eq!(returned_id, Some(exec_id.clone()));
         assert!(sent.iter().any(|(f, d)| f == "cancel" && d == &vec![exec_id.clone()]));
     }
 
@@ -504,8 +600,8 @@ mod tests {
         hello(&mut c, None).await;
         c.send(&exec(1, "1", 1000)).await;
         match c.recv().await.unwrap() {
-            Response::Exec { ok, error, .. } => {
-                assert_eq!((ok, error), (false, Some("game not ready".into())))
+            Response::Exec { exec_id, ok, error, .. } => {
+                assert_eq!((exec_id, ok, error), (None, false, Some("game not ready".into())))
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -574,6 +670,542 @@ mod tests {
         hello(&mut c, None).await;
         c.send(&Request::Info).await;
         assert_eq!(c.recv().await, Some(Response::Info { info: Some(info(false, true)) }));
+    }
+
+    mod read_rpt {
+        use super::*;
+        use crate::rpt::ProcessFacts;
+        use chrono::TimeZone;
+        use std::path::{Path, PathBuf};
+
+        const CLIENT_EXE: &str = r"C:\Games\Arma 3\arma3_x64.exe";
+
+        /// A Game client started at 2026-11-19 10:00:00 whose `%LOCALAPPDATA%` is `appdata`.
+        fn facts(appdata: &Path, exe: &str) -> ProcessFacts {
+            ProcessFacts {
+                command_line: format!("\"{exe}\" -skipIntro"),
+                exe_path: PathBuf::from(exe),
+                started_at: chrono::Local.with_ymd_and_hms(2026, 11, 19, 10, 0, 0).unwrap(),
+                local_app_data: Some(appdata.to_path_buf()),
+                rpt_dir: None,
+            }
+        }
+
+        /// A temp `%LOCALAPPDATA%` with an `Arma 3` folder; returns it and that folder.
+        fn appdata() -> (tempfile::TempDir, PathBuf) {
+            let dir = tempfile::tempdir().unwrap();
+            let rpts = dir.path().join("Arma 3");
+            std::fs::create_dir(&rpts).unwrap();
+            (dir, rpts)
+        }
+
+        fn write(dir: &Path, name: &str, content: impl AsRef<[u8]>) {
+            std::fs::write(dir.join(name), content).unwrap();
+        }
+
+        fn shared_with(facts: ProcessFacts, log: Log) -> (Arc<Shared>, Arc<FakeLink>) {
+            let shared = Arc::new(Shared::new(None, log, facts));
+            *shared.info.write().unwrap() = Some(info(false, true));
+            let link = Arc::new(FakeLink {
+                sent: Mutex::new(vec![]),
+                shared: OnceLock::new(),
+                responder: None,
+            });
+            link.shared.set(shared.clone()).ok();
+            (shared, link)
+        }
+
+        async fn read(facts: ProcessFacts, pattern: Option<&str>, lines: Option<u32>) -> Response {
+            let (shared, link) = shared_with(facts, Log::disabled());
+            let mut c = connect(&shared, &link);
+            hello(&mut c, None).await;
+            c.send(&Request::ReadRpt { exec: None, pattern: pattern.map(String::from), lines })
+                .await;
+            c.recv().await.unwrap()
+        }
+
+        /// `(file, text, truncated, notes)` of an `Rpt` reply.
+        fn rpt(resp: Response) -> (String, String, bool, Vec<String>) {
+            match resp {
+                Response::Rpt { file, text, truncated, notes } => (file, text, truncated, notes),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        /// Where the RPT is looked for (`-profiles=`, `rpt_dir`) and the `-noLogs` note.
+        mod folder_and_nologs {
+            use super::*;
+
+            const RPT: &str = "Arma3_x64_2026-11-19_10-00-01.rpt";
+
+            /// A Game client started with `args` after the exe, with an empty `%LOCALAPPDATA%`.
+            fn with_args(appdata: &Path, exe: &str, args: &str) -> ProcessFacts {
+                ProcessFacts { command_line: format!("\"{exe}\" {args}"), ..facts(appdata, exe) }
+            }
+
+            #[tokio::test]
+            async fn profiles_absolute_path_is_used() {
+                let (dir, _) = appdata();
+                let profiles = tempfile::tempdir().unwrap();
+                write(profiles.path(), RPT, "from profiles");
+                let args =
+                    format!("-skipIntro -profiles={} -world=empty", profiles.path().display());
+                let (_, text, _, _) =
+                    rpt(read(with_args(dir.path(), CLIENT_EXE, &args), None, None).await);
+                assert_eq!(text, "from profiles");
+            }
+
+            /// A game folder holding `arma3_x64.exe` and a `profile dir` with this run's RPT.
+            fn game_folder() -> (tempfile::TempDir, String) {
+                let game = tempfile::tempdir().unwrap();
+                let profiles = game.path().join("profile dir");
+                std::fs::create_dir(&profiles).unwrap();
+                write(&profiles, RPT, "from profiles");
+                let exe = game.path().join("arma3_x64.exe").display().to_string();
+                (game, exe)
+            }
+
+            #[tokio::test]
+            async fn profiles_relative_path_starts_at_the_exe_folder() {
+                let (dir, _) = appdata();
+                let (_game, exe) = game_folder();
+                for args in [
+                    r#""-profiles=profile dir" -noSplash"#,
+                    r#"-profiles="profile dir" -noSplash"#,
+                    r#"-noSplash -PROFILES="profile dir""#,
+                    r#"-Profiles=".\profile dir""#,
+                ] {
+                    let (_, text, _, _) =
+                        rpt(read(with_args(dir.path(), &exe, args), None, None).await);
+                    assert_eq!(text, "from profiles", "{args}");
+                }
+            }
+
+            #[tokio::test]
+            async fn rpt_dir_wins_over_profiles() {
+                let (dir, _) = appdata();
+                let (_game, exe) = game_folder();
+                let configured = tempfile::tempdir().unwrap();
+                write(configured.path(), RPT, "from rpt_dir");
+                let facts = ProcessFacts {
+                    rpt_dir: Some(configured.path().to_path_buf()),
+                    ..with_args(dir.path(), &exe, r#"-profiles="profile dir""#)
+                };
+                let (_, text, _, _) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "from rpt_dir");
+            }
+
+            #[tokio::test]
+            async fn without_profiles_or_rpt_dir_reads_local_app_data() {
+                let (dir, rpts) = appdata();
+                let (_game, exe) = game_folder();
+                write(&rpts, RPT, "from appdata");
+                let facts = with_args(dir.path(), &exe, "-skipIntro -profilesX=nope");
+                let (_, text, _, _) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "from appdata");
+            }
+
+            #[tokio::test]
+            async fn no_logs_adds_a_note_and_still_reads() {
+                let (dir, rpts) = appdata();
+                write(&rpts, RPT, "still here");
+                let facts = with_args(dir.path(), CLIENT_EXE, "-skipIntro -NOLOGS");
+                let (_, text, _, notes) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "still here");
+                assert_eq!(
+                    notes,
+                    ["this Instance runs with -noLogs; script errors, diag_log output and \
+                         Exec markers are not written to the RPT"]
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn returns_the_tail_of_this_instances_rpt() {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-01.rpt", "first\r\nsecond\r\n");
+            let (file, text, truncated, notes) =
+                rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
+            assert_eq!(file, "Arma3_x64_2026-11-19_10-00-01.rpt");
+            assert_eq!(text, "first\nsecond");
+            assert!(!truncated);
+            assert!(notes.is_empty(), "{notes:?}");
+        }
+
+        /// A folder shared by a Game client and a Dedicated server, with older runs of both.
+        fn shared_folder(rpts: &Path) {
+            write(rpts, "Arma3_x64_2026-11-18_22-00-00.rpt", "client yesterday");
+            write(rpts, "arma3_x64_2026-11-19_09-59-58.rpt", "client earlier today");
+            // Named within the tolerance of the start time: rounding, not an older run.
+            write(rpts, "ARMA3_X64_2026-11-19_09-59-59.rpt", "client this run");
+            write(rpts, "arma3server_x64_2026-11-19_10-05-00.rpt", "server this run");
+            write(rpts, "arma3server_x64_2026-11-18_23-00-00.rpt", "server yesterday");
+            write(rpts, "Arma3_x64_notes.rpt", "not an RPT name");
+            write(rpts, "Arma3_x64_2026-11-19_10-07-00.log", "not an RPT");
+        }
+
+        #[tokio::test]
+        async fn game_client_picks_its_own_run_in_a_shared_folder() {
+            let (dir, rpts) = appdata();
+            shared_folder(&rpts);
+            let (file, text, ..) = rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
+            assert_eq!(
+                (file.as_str(), text.as_str()),
+                ("ARMA3_X64_2026-11-19_09-59-59.rpt", "client this run")
+            );
+        }
+
+        #[tokio::test]
+        async fn dedicated_server_picks_its_own_run_in_a_shared_folder() {
+            let (dir, rpts) = appdata();
+            shared_folder(&rpts);
+            let exe = r"D:\Server\arma3server_x64.exe";
+            let (file, text, ..) = rpt(read(facts(dir.path(), exe), None, None).await);
+            assert_eq!(
+                (file.as_str(), text.as_str()),
+                ("arma3server_x64_2026-11-19_10-05-00.rpt", "server this run")
+            );
+        }
+
+        #[tokio::test]
+        async fn newest_rpt_of_this_run_wins() {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", "a");
+            write(&rpts, "Arma3_x64_2026-11-19_10-30-00.rpt", "b");
+            let (_, text, ..) = rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
+            assert_eq!(text, "b");
+        }
+
+        #[tokio::test]
+        async fn only_older_runs_is_no_rpt_found_naming_the_folder() {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_09-59-50.rpt", "earlier run");
+            match read(facts(dir.path(), CLIENT_EXE), None, None).await {
+                Response::Error { message, .. } => {
+                    assert!(message.contains("no RPT found"), "{message}");
+                    assert!(message.contains(&rpts.display().to_string()), "{message}");
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        /// An RPT of this run with `n` numbered lines, `line 1` … `line n`.
+        fn numbered(n: usize) -> (tempfile::TempDir, ProcessFacts) {
+            let (dir, rpts) = appdata();
+            let text: String = (1..=n).map(|i| format!("line {i}\r\n")).collect();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let facts = facts(dir.path(), CLIENT_EXE);
+            (dir, facts)
+        }
+
+        fn line_numbers(text: &str) -> Vec<usize> {
+            text.lines().map(|l| l.strip_prefix("line ").unwrap().parse().unwrap()).collect()
+        }
+
+        #[tokio::test]
+        async fn lines_defaults_to_the_last_200() {
+            let (_dir, facts) = numbered(500);
+            let (_, text, truncated, _) = rpt(read(facts, None, None).await);
+            assert_eq!(line_numbers(&text), (301..=500).collect::<Vec<_>>());
+            assert!(!truncated);
+        }
+
+        #[tokio::test]
+        async fn lines_keeps_the_last_n() {
+            let (_dir, facts) = numbered(10);
+            let (_, text, ..) = rpt(read(facts, None, Some(3)).await);
+            assert_eq!(text, "line 8\nline 9\nline 10");
+        }
+
+        #[tokio::test]
+        async fn lines_above_2000_is_clamped() {
+            let (_dir, facts) = numbered(2500);
+            let (_, text, ..) = rpt(read(facts, None, Some(100_000)).await);
+            assert_eq!(line_numbers(&text), (501..=2500).collect::<Vec<_>>());
+        }
+
+        #[tokio::test]
+        async fn pattern_is_a_case_insensitive_substring() {
+            let (dir, rpts) = appdata();
+            let text =
+                "10:00:01 Error in expression <x>\r\nok\r\n10:00:02 ERROR position\r\nterror\r\n";
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let (_, text, ..) =
+                rpt(read(facts(dir.path(), CLIENT_EXE), Some("error "), None).await);
+            assert_eq!(text, "10:00:01 Error in expression <x>\n10:00:02 ERROR position");
+        }
+
+        #[tokio::test]
+        async fn pattern_then_lines_stack() {
+            let (_dir, facts) = numbered(300);
+            // `line 1`, `line 10`..`line 19`, `line 100`..`line 199`: then the last 2.
+            let (_, text, ..) = rpt(read(facts, Some("LINE 1"), Some(2)).await);
+            assert_eq!(text, "line 198\nline 199");
+        }
+
+        /// An RPT larger than 8 MB whose last 8 MB start inside the `BOUNDARY` line:
+        /// `FIRST`, filler, `BOUNDARY-START x… BOUNDARY-END`, `AFTER`, filler.
+        fn larger_than_window() -> (tempfile::TempDir, ProcessFacts) {
+            let filler = |n: usize| format!("{}\r\n", "f".repeat(98)).repeat(n);
+            // The last 8 MB: 103 bytes of the boundary line, then `AFTER` and filler.
+            let after = "AFTER\r\n";
+            let rest = rpt::SCAN_WINDOW as usize - 103 - after.len();
+            let tail = format!("{after}{}{}\r\n", filler(rest / 100), "f".repeat(rest % 100 - 2));
+            let boundary = format!("BOUNDARY-START {} BOUNDARY-END\r\n", "x".repeat(500));
+            let text = format!("FIRST\r\n{}{boundary}{tail}", filler(1000));
+            assert_eq!(tail.len() + 103, rpt::SCAN_WINDOW as usize);
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let facts = facts(dir.path(), CLIENT_EXE);
+            (dir, facts)
+        }
+
+        #[tokio::test]
+        async fn reads_only_the_last_8_mb_and_drops_the_partial_first_line() {
+            let (_dir, facts) = larger_than_window();
+            let (_, first, ..) = rpt(read(facts.clone(), Some("first"), None).await);
+            assert_eq!(first, "");
+            let (_, boundary, ..) = rpt(read(facts.clone(), Some("boundary"), None).await);
+            assert_eq!(boundary, "");
+            let (_, after, ..) = rpt(read(facts, Some("after"), None).await);
+            assert_eq!(after, "AFTER");
+        }
+
+        /// An RPT of exactly `size` bytes: a `FIRST` line, then one long filler line.
+        fn rpt_of_size(size: usize) -> (tempfile::TempDir, ProcessFacts) {
+            let first = "FIRST\r\n";
+            let text = format!("{first}{}\r\n", "f".repeat(size - first.len() - 2));
+            assert_eq!(text.len(), size);
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let facts = facts(dir.path(), CLIENT_EXE);
+            (dir, facts)
+        }
+
+        #[tokio::test]
+        async fn a_file_one_byte_over_the_window_is_read_whole() {
+            let (_dir, facts) = rpt_of_size(rpt::SCAN_WINDOW as usize + 1);
+            let (_, first, ..) = rpt(read(facts, Some("first"), None).await);
+            assert_eq!(first, "FIRST");
+        }
+
+        #[tokio::test]
+        async fn response_over_64_kb_keeps_the_last_lines() {
+            let (dir, rpts) = appdata();
+            // 1000 lines of 2-byte characters, ~200 KB.
+            let text: String =
+                (1..=1000).map(|i| format!("{i:04} {}\r\n", "ñ".repeat(100))).collect();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let (_, text, truncated, _) =
+                rpt(read(facts(dir.path(), CLIENT_EXE), None, Some(2000)).await);
+            assert!(truncated);
+            assert!(
+                text.len() <= rpt::RESPONSE_CAP && text.len() > rpt::RESPONSE_CAP - 300,
+                "{}",
+                text.len()
+            );
+            assert!(text.ends_with(&format!("1000 {}", "ñ".repeat(100))));
+            // Only whole lines.
+            assert!(text.lines().all(|l| l.len() == 205), "partial line");
+        }
+
+        #[tokio::test]
+        async fn one_line_over_64_kb_is_cut_on_a_character_boundary() {
+            let (dir, rpts) = appdata();
+            // The odd byte count puts the last 64 KB's first byte inside an `ñ`.
+            write(
+                &rpts,
+                "Arma3_x64_2026-11-19_10-00-00.rpt",
+                format!("{}z\r\n", "ñ".repeat(40_000)),
+            );
+            let (_, text, truncated, _) =
+                rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
+            assert!(truncated);
+            assert_eq!(text.len(), rpt::RESPONSE_CAP - 1);
+            assert_eq!(text, format!("{}z", "ñ".repeat((rpt::RESPONSE_CAP - 2) / 2)));
+        }
+
+        #[tokio::test]
+        async fn invalid_bytes_are_replaced() {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", b"caf\xe9 ok\r\nnext\n");
+            let (_, text, ..) = rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
+            assert_eq!(text, "caf\u{FFFD} ok\nnext");
+        }
+
+        #[tokio::test]
+        async fn reads_are_logged_as_metadata_only() {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", "rpt-body-1\r\nrpt-body-2\r\n");
+            let logs = tempfile::tempdir().unwrap();
+            let log = Log::open(logs.path(), "client", chrono::Local::now(), None).unwrap();
+            let (shared, link) = shared_with(facts(dir.path(), CLIENT_EXE), log);
+            let mut c = connect(&shared, &link);
+            hello(&mut c, None).await;
+            let req = |pattern: &str| Request::ReadRpt {
+                exec: None,
+                pattern: Some(pattern.into()),
+                lines: Some(5),
+            };
+            c.send(&req("body-2")).await;
+            c.recv().await.unwrap();
+            // Located on every request: now there is none.
+            std::fs::remove_file(rpts.join("Arma3_x64_2026-11-19_10-00-00.rpt")).unwrap();
+            c.send(&req("x")).await;
+            c.recv().await.unwrap();
+            let text = log_text_with(&logs, "read_rpt failed").await;
+            assert!(
+                text.contains(
+                    "session s0 read_rpt pattern=yes lines=5: 10 bytes from Arma3_x64_2026-11-19_10-00-00.rpt"
+                ),
+                "{text}"
+            );
+            assert!(text.contains("session s0 read_rpt failed: "), "{text}");
+            assert!(!text.contains("rpt-body") && !text.contains("body-2"), "{text}");
+        }
+
+        #[tokio::test]
+        async fn missing_folder_is_no_rpt_found_naming_the_folder() {
+            let dir = tempfile::tempdir().unwrap();
+            match read(facts(dir.path(), CLIENT_EXE), None, None).await {
+                Response::Error { message, .. } => {
+                    let folder = dir.path().join("Arma 3").display().to_string();
+                    assert!(message.contains(&folder), "{message}");
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        /// The `exec` filter (ticket 04).
+        mod exec_filter {
+            use super::*;
+
+            /// Sends `ReadRpt` with all three filters to a Game client whose only RPT holds `text`.
+            async fn read_exec(
+                text: &str,
+                exec: &str,
+                pattern: Option<&str>,
+                lines: Option<u32>,
+            ) -> Response {
+                let (dir, rpts) = appdata();
+                write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+                read_exec_in(facts(dir.path(), CLIENT_EXE), exec, pattern, lines).await
+            }
+
+            async fn read_exec_in(
+                facts: ProcessFacts,
+                exec: &str,
+                pattern: Option<&str>,
+                lines: Option<u32>,
+            ) -> Response {
+                let (shared, link) = shared_with(facts, Log::disabled());
+                let mut c = connect(&shared, &link);
+                hello(&mut c, None).await;
+                c.send(&Request::ReadRpt {
+                    exec: Some(exec.into()),
+                    pattern: pattern.map(String::from),
+                    lines,
+                })
+                .await;
+                c.recv().await.unwrap()
+            }
+
+            const TWO_EXECS: &str = "before\r\n\
+                10:00:01 \"[GLMCP] exec e1 begin\"\r\n\
+                10:00:01 Error in expression <foo>\r\n\
+                10:00:01 \"[GLMCP] exec e1 end\"\r\n\
+                between\r\n\
+                10:00:02 \"[GLMCP] exec e10 begin\"\r\n\
+                10:00:02 \"mine\"\r\n\
+                10:00:02 \"[GLMCP] exec e10 end\"\r\n\
+                after\r\n";
+
+            #[tokio::test]
+            async fn exec_keeps_the_lines_between_its_markers() {
+                let (_, text, truncated, notes) = rpt(read_exec(TWO_EXECS, "e1", None, None).await);
+                assert_eq!(
+                    text,
+                    "10:00:01 \"[GLMCP] exec e1 begin\"\n\
+                     10:00:01 Error in expression <foo>\n\
+                     10:00:01 \"[GLMCP] exec e1 end\""
+                );
+                assert!(!truncated);
+                assert!(notes.is_empty(), "{notes:?}");
+            }
+
+            #[tokio::test]
+            async fn exec_then_pattern_then_lines_stack() {
+                let body: String = (1..=30)
+                    .map(|i| format!("{} {i}\r\n", if i % 2 == 0 { "Error" } else { "info" }))
+                    .collect();
+                let text = format!(
+                    "Error outside\r\n\"[GLMCP] exec e42 begin\"\r\n{body}\
+                     \"[GLMCP] exec e42 end\"\r\nError outside after\r\n"
+                );
+                let (_, text, ..) = rpt(read_exec(&text, "e42", Some("error"), Some(3)).await);
+                assert_eq!(text, "Error 26\nError 28\nError 30");
+            }
+
+            #[tokio::test]
+            async fn the_last_begin_marker_wins() {
+                let text = "\"[GLMCP] exec e5 begin\"\r\nold\r\n\"[GLMCP] exec e5 end\"\r\n\
+                    \"[GLMCP] exec e5 begin\"\r\nnew\r\n\"[GLMCP] exec e5 end\"\r\ntail\r\n";
+                let (_, text, ..) = rpt(read_exec(text, "e5", None, None).await);
+                assert_eq!(text, "\"[GLMCP] exec e5 begin\"\nnew\n\"[GLMCP] exec e5 end\"");
+            }
+
+            #[tokio::test]
+            async fn begin_without_end_runs_to_the_end_of_the_file_with_a_note() {
+                let text = "before\r\n\"[GLMCP] exec e7 begin\"\r\nmine\r\nsomeone else\r\n";
+                let (_, text, _, notes) = rpt(read_exec(text, "e7", None, None).await);
+                assert_eq!(text, "\"[GLMCP] exec e7 begin\"\nmine\nsomeone else");
+                assert_eq!(
+                    notes,
+                    vec![
+                        "no end marker: the Exec stopped on a script error, is still running, \
+                         timed out or was cancelled; lines after begin may belong to other scripts"
+                            .to_string()
+                    ]
+                );
+            }
+
+            fn error_message(resp: Response) -> String {
+                match resp {
+                    Response::Error { message, .. } => message,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_in_a_file_that_fitted_the_window() {
+                // `e1`'s markers must not match `e10`'s.
+                let text = "\"[GLMCP] exec e10 begin\"\r\n\"[GLMCP] exec e10 end\"\r\n";
+                let message = error_message(read_exec(text, "e1", None, None).await);
+                assert_eq!(message, "Exec e1 not found in this RPT");
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_in_a_file_larger_than_the_window() {
+                let (_dir, facts) = larger_than_window();
+                let message = error_message(read_exec_in(facts, "e42", None, None).await);
+                assert_eq!(message, "Exec e42 not found in the last 8 MB of the RPT");
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_under_no_logs_names_no_logs() {
+                // Seen in a live game: with -noLogs no marker is ever written.
+                let (dir, rpts) = appdata();
+                write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", "startup only\r\n");
+                let mut facts = facts(dir.path(), CLIENT_EXE);
+                facts.command_line.push_str(" -noLogs");
+                let message = error_message(read_exec_in(facts, "e4", None, None).await);
+                assert_eq!(
+                    message,
+                    "Exec e4 not found: this Instance runs with -noLogs, so Exec markers are \
+                     not written to the RPT"
+                );
+            }
+        }
     }
 
     #[tokio::test]
