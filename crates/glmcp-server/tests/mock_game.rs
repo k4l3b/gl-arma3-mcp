@@ -48,8 +48,13 @@ impl MockGame {
                         Request::Info => Response::Info { info: Some(game_info()) },
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
+                            // Like the Extension: an internal id distinct from the client's,
+                            // and none when the Exec is refused before dispatch.
+                            let exec_id =
+                                (out != "game not ready").then(|| format!("e{}", id + 40));
                             Response::Exec {
                                 id,
+                                exec_id,
                                 ok,
                                 result: ok.then(|| out.clone()),
                                 error: (!ok).then_some(out),
@@ -95,6 +100,7 @@ async fn exec_against_mock() {
     let reply = c.exec("21*2".into(), ExecMode::Call, 1000).await.unwrap();
     assert!(reply.ok);
     assert_eq!(reply.result.as_deref(), Some("42"));
+    assert_eq!(reply.exec_id.as_deref(), Some("e41"));
     assert!(c.is_connected().await);
     game.stop().await;
 }
@@ -155,6 +161,7 @@ async fn exec_error_reply_is_not_ok() {
     let reply = client(game.port).exec("x".into(), ExecMode::Spawn, 5).await.unwrap();
     assert!(!reply.ok);
     assert_eq!(reply.error.as_deref(), Some("timeout after 5 ms"));
+    assert_eq!(reply.exec_id.as_deref(), Some("e41"));
     game.stop().await;
 }
 
@@ -219,6 +226,18 @@ mod tools {
         assert_ne!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("42") && t.contains("duration:"), "{t}");
+        assert!(t.contains("\nexec: e41\n"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_shows_exec_id_on_error() {
+        let game =
+            MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
+        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.contains("timeout after 5 ms") && t.contains("\nexec: e41\n"), "{t}");
         game.stop().await;
     }
 
@@ -228,7 +247,10 @@ mod tools {
             MockGame::start(0, None, Arc::new(|_| (false, "game not ready".to_string()))).await;
         let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
         assert_eq!(r.is_error, Some(true));
-        assert!(text(&r).contains("game not ready"));
+        let t = text(&r);
+        assert!(t.contains("game not ready"), "{t}");
+        // Refused before dispatch: no id was assigned, so no `exec:` line.
+        assert!(!t.contains("exec:"), "{t}");
         game.stop().await;
     }
 

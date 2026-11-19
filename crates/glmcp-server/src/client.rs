@@ -47,6 +47,9 @@ impl std::error::Error for ClientError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecReply {
+    /// The Extension's internal Exec id (`e<n>`); `None` when the Exec was refused before
+    /// one was assigned.
+    pub exec_id: Option<String>,
     pub ok: bool,
     pub result: Option<String>,
     pub error: Option<String>,
@@ -128,8 +131,10 @@ impl GameClient {
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
         let result = match self.request(&req, wait).await {
-            Ok(Response::Exec { id: rid, ok, result, error, duration_ms }) if rid == id => {
-                Ok(ExecReply { ok, result, error, duration_ms })
+            Ok(Response::Exec { id: rid, exec_id, ok, result, error, duration_ms })
+                if rid == id =>
+            {
+                Ok(ExecReply { exec_id, ok, result, error, duration_ms })
             }
             Ok(other) => Err(Failure::Request(unexpected(&other))),
             Err(f) => Err(f),
