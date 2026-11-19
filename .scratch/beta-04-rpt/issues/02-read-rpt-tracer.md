@@ -6,7 +6,7 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Protocol (shared cra
 
 **Blocked by:** 01 (both touch the protocol enums and the version bump).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Protocol: `ReadRpt { exec, pattern, lines }` request and a response with the selected text, the RPT file name, a `truncated` flag and a list of notes. Failures use the existing `Error` response. (`exec` may exist in the type but is not honoured until 04.)
 - [ ] The Extension's `Shared` takes *process facts* (command line, exe path, process start time, `%LOCALAPPDATA%` folder, optional `rpt_dir`). The real DLL fills them from Windows; tests inject a temp folder and synthetic values.
@@ -29,3 +29,7 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Protocol (shared cra
 Implemented in `9daf85b`, merged `c974130` into `feat/beta-04-rpt` (PR #16). `.\check.ps1` passes. Adds `windows-sys` for `GetProcessTimes`/`GetCommandLineW`; start-time tolerance 1 s. Pending: the user's Eden demo (`read_rpt` with `pattern: "GLMCP"` shows the `[GLMCP] ready ->` lines).
 
 `/code-review` (Standards + Spec) on `feat/beta-04-rpt`: no hard violations, no missing requirement. Fixed in `653f4b9` (merge of 97ec2ca..721f1d6): off-by-one in `read_tail` for a file exactly one byte over 8 MB; LF restored in `tests/log_file.rs`; `windows-sys` moved to workspace deps; Game client / Dedicated server wording; 8 MB/64 KB derived from constants; Exec marker sites cross-referenced; README `exec:` line wording; dropped needless `serde(default)` and an always-`Some` `Option`. Deliberately left: a shared filter struct for `GameClient::read_rpt` and moving RPT tests out of the Session seam (spec mandates testing at the Session seam; cheap to revisit).
+
+### 2026-11-19 (Eden)
+
+Demo passed: `read_rpt` with `pattern: "GLMCP"` returned the addon load line, the DLL load line and the `[GLMCP] ready -> ["listening:9500",0,0]` lines of the running Game client. The repeated ready line is the Addon re-initialising after each context change, not a bug. All checks passed.
