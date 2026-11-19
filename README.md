@@ -136,4 +136,6 @@ cargo test --workspace
 | `crates/glmcp-arma3-extension` | `glmcp_arma3_extension.dll` (renamed to `glmcp_x64.dll` by `build.ps1`) |
 | `crates/glmcp-server` | `glmcp-arma3-server.exe` (the MCP server) |
 
+Live checks: Claude Code can drive a running Arma 3 for Eden checks and spikes; set it up with `.\live-mcp.ps1` ([docs/live-eden-checks.md](docs/live-eden-checks.md)).
+
 Scope: [docs/scope.md](docs/scope.md) · Vocabulary: [GLOSSARY.md](GLOSSARY.md) · Decisions: [docs/adr/](docs/adr/) · Open work: `.scratch/beta/`
