@@ -154,9 +154,14 @@ async fn execute(
             };
             format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
         });
+        let exec_id = exec_id.map(String::from);
         match result {
-            Ok(r) => Response::Exec { id, ok: true, result: Some(r), error: None, duration_ms },
-            Err(e) => Response::Exec { id, ok: false, result: None, error: Some(e), duration_ms },
+            Ok(r) => {
+                Response::Exec { id, exec_id, ok: true, result: Some(r), error: None, duration_ms }
+            }
+            Err(e) => {
+                Response::Exec { id, exec_id, ok: false, result: None, error: Some(e), duration_ms }
+            }
         }
     };
 
@@ -447,20 +452,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn protocol_1_is_refused() {
+        let (shared, link) = setup(None, None, None);
+        let mut c = connect(&shared, &link);
+        c.send(&Request::Hello { protocol: 1, token: None }).await;
+        assert_eq!(
+            c.recv().await,
+            Some(Response::Error { id: None, message: "protocol mismatch".into() })
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_ids_count_up_across_sessions() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
+        let mut a = connect(&shared, &link);
+        let mut b = connect(&shared, &link);
+        hello(&mut a, None).await;
+        hello(&mut b, None).await;
+        a.send(&exec(1, "1", 1000)).await;
+        let ida = match a.recv().await.unwrap() {
+            Response::Exec { exec_id, .. } => exec_id.unwrap(),
+            other => panic!("unexpected {other:?}"),
+        };
+        b.send(&exec(1, "1", 1000)).await;
+        let idb = match b.recv().await.unwrap() {
+            Response::Exec { exec_id, .. } => exec_id.unwrap(),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_ne!(ida, idb);
+    }
+
+    #[tokio::test]
     async fn exec_roundtrip_call() {
         let (shared, link) =
             setup(None, Some(info(false, true)), Some(Box::new(|_| Some("[1,2]".into()))));
         let mut c = connect(&shared, &link);
         hello(&mut c, None).await;
         c.send(&exec(42, "[1,2]", 1000)).await;
-        match c.recv().await.unwrap() {
-            Response::Exec { id, ok, result, error, .. } => {
+        let exec_id = match c.recv().await.unwrap() {
+            Response::Exec { id, exec_id, ok, result, error, .. } => {
                 assert_eq!((id, ok, result, error), (42, true, Some("[1,2]".into()), None));
+                exec_id
             }
             other => panic!("unexpected {other:?}"),
-        }
+        };
         let sent = link.sent.lock().unwrap();
         assert_eq!(sent[0].1[1], "call");
+        // The id the game was given is the one the client sees.
+        assert_eq!(exec_id.as_deref(), Some(sent[0].1[0].as_str()));
+        assert!(sent[0].1[0].starts_with('e'));
     }
 
     #[tokio::test]
@@ -485,15 +526,17 @@ mod tests {
         let mut c = connect(&shared, &link);
         hello(&mut c, None).await;
         c.send(&exec(5, "waitUntil {false}", 50)).await;
-        match c.recv().await.unwrap() {
-            Response::Exec { ok, error, .. } => {
+        let returned_id = match c.recv().await.unwrap() {
+            Response::Exec { exec_id, ok, error, .. } => {
                 assert!(!ok);
                 assert!(error.unwrap().starts_with("timeout"));
+                exec_id
             }
             other => panic!("unexpected {other:?}"),
-        }
+        };
         let sent = link.sent.lock().unwrap();
         let exec_id = sent[0].1[0].clone();
+        assert_eq!(returned_id, Some(exec_id.clone()));
         assert!(sent.iter().any(|(f, d)| f == "cancel" && d == &vec![exec_id.clone()]));
     }
 
@@ -504,8 +547,8 @@ mod tests {
         hello(&mut c, None).await;
         c.send(&exec(1, "1", 1000)).await;
         match c.recv().await.unwrap() {
-            Response::Exec { ok, error, .. } => {
-                assert_eq!((ok, error), (false, Some("game not ready".into())))
+            Response::Exec { exec_id, ok, error, .. } => {
+                assert_eq!((exec_id, ok, error), (None, false, Some("game not ready".into())))
             }
             other => panic!("unexpected {other:?}"),
         }

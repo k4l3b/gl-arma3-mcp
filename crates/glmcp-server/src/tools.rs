@@ -107,16 +107,15 @@ impl ArmaServer {
         };
         let timeout_ms = p.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
         Ok(match client.exec(p.code, mode, timeout_ms).await {
-            Ok(r) if r.ok => success(format!(
-                "{}\n\nduration: {} ms",
-                r.result.unwrap_or_default(),
-                r.duration_ms
-            )),
-            Ok(r) => error(format!(
-                "{}\n\nduration: {} ms",
-                r.error.unwrap_or_else(|| "unknown error".into()),
-                r.duration_ms
-            )),
+            Ok(r) => {
+                let exec = r.exec_id.map(|e| format!("exec: {e}\n")).unwrap_or_default();
+                let trailer = format!("\n\n{exec}duration: {} ms", r.duration_ms);
+                if r.ok {
+                    success(format!("{}{trailer}", r.result.unwrap_or_default()))
+                } else {
+                    error(format!("{}{trailer}", r.error.unwrap_or_else(|| "unknown error".into())))
+                }
+            }
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
         })
     }
