@@ -26,16 +26,16 @@ Every hook that runs `fn_init` (postInit, `OnMissionNew`, `OnMissionLoad`, `OnTe
 
 ### Manual check
 
-The test code must reach the game as an Exec (through Claude), not through the Debug Console: only Execs are tracked in `GLMCP_handles`, so only they are affected by the fix. The marker is a variable, not a `hint`, so the result can be read back without watching the screen.
+The test code must reach the game as an Exec (through Claude), not through the Debug Console: only Execs are tracked in `GLMCP_handles`, so only they are affected by the fix. The marker lives in `uiNamespace`, which lasts for the whole game process, so it reads the same from Eden or from a preview (each has its own `missionNamespace`). The script also writes an RPT line as a second proof.
 
-1. On `main`, run `.\build.ps1` and launch Arma 3 with the built Mod (see README).
+1. On `main`, run `.uild.ps1` and launch Arma 3 with the built Mod (see README).
 2. Open Eden with any scenario on any terrain. Leave the Debug Console closed.
-3. In Claude Code, ask Claude to run on the `local` Instance, mode `call`: `GLMCP_late = nil; true`. It must answer `true`. This clears any marker left by an earlier run.
-4. Ask Claude to run on `local`, mode `spawn`, `timeout_ms` 120000: `sleep 60; GLMCP_late = true`. Claude now waits for the result; do not wait for it.
+3. In Claude Code, ask Claude to run on the `local` Instance, mode `call`: `uiNamespace setVariable ["GLMCP_late", nil]; true`. It must answer `true`. This clears any marker left by an earlier run.
+4. Ask Claude to run on `local`, mode `spawn`, `timeout_ms` 120000: `sleep 60; uiNamespace setVariable ["GLMCP_late", true]; diag_log "GLMCP_LATE_FIRED"`. Note the time. Claude now waits for the result; do not wait for it.
 5. Within the 60 s window, switch to Arma, click **Play Scenario** (preview) and wait until the preview has loaded. Claude's pending Exec must come back as failed with `context changed`.
-6. Still within the 60 s window, press Esc in the preview and click **Back to Editor** (or **Return to Eden**). Wait until Eden is back.
-7. Wait at least 70 s after step 4.
-8. Ask Claude to run on `local`, mode `call`: `isNil "GLMCP_late"`.
+6. Still within the 60 s window, press Esc in the preview and click **Back to Editor**. Wait until Eden is back on screen.
+7. Wait until at least 70 s have passed since step 4. Do not ask Claude anything in between.
+8. Ask Claude to run on `local`, mode `call`: `isNil {uiNamespace getVariable "GLMCP_late"}`.
    - On `main` (before the fix) the answer must be `false`: the spawned script kept running after it was reported as failed. This confirms the bug. If it answers `true`, stop and record in this issue that the preview round trip does not reproduce the bug.
    - On the fix branch the answer must be `true`: the spawned script was stopped.
-9. On the fix branch only, open the RPT and check that `[GLMCP] ready -> listening:...` appears for each context change and no `result ... rejected` line appears for this Exec.
+9. Open the RPT (`%LOCALAPPDATA%\Arma 3\`, newest `.rpt`) and search for `GLMCP_LATE_FIRED`. It must match step 8: present on `main`, absent on the fix branch. On the fix branch, also check that `[GLMCP] ready -> listening:...` appears for each context change.
