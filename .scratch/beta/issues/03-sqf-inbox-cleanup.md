@@ -22,4 +22,20 @@ Every hook that runs `fn_init` (postInit, `OnMissionNew`, `OnMissionLoad`, `OnTe
 ## Checks
 
 - `.\check.ps1` and `.\build.ps1` pass.
-- Manual (the user, in Eden): start a `spawn` Exec with `sleep 30; hint "late"`, start preview, go back to Eden; no "late" hint appears, and the Exec reports "context changed".
+- Manual check in Eden (the user), below. Run it twice: first on `main` to confirm the bug, then on the fix branch.
+
+### Manual check
+
+The test code must reach the game as an Exec (through Claude), not through the Debug Console: only Execs are tracked in `GLMCP_handles`, so only they are affected by the fix. The marker is a variable, not a `hint`, so the result can be read back without watching the screen.
+
+1. On `main`, run `.\build.ps1` and launch Arma 3 with the built Mod (see README).
+2. Open Eden with any scenario on any terrain. Leave the Debug Console closed.
+3. In Claude Code, ask Claude to run on the `local` Instance, mode `call`: `GLMCP_late = nil; true`. It must answer `true`. This clears any marker left by an earlier run.
+4. Ask Claude to run on `local`, mode `spawn`, `timeout_ms` 120000: `sleep 60; GLMCP_late = true`. Claude now waits for the result; do not wait for it.
+5. Within the 60 s window, switch to Arma, click **Play Scenario** (preview) and wait until the preview has loaded. Claude's pending Exec must come back as failed with `context changed`.
+6. Still within the 60 s window, press Esc in the preview and click **Back to Editor** (or **Return to Eden**). Wait until Eden is back.
+7. Wait at least 70 s after step 4.
+8. Ask Claude to run on `local`, mode `call`: `isNil "GLMCP_late"`.
+   - On `main` (before the fix) the answer must be `false`: the spawned script kept running after it was reported as failed. This confirms the bug. If it answers `true`, stop and record in this issue that the preview round trip does not reproduce the bug.
+   - On the fix branch the answer must be `true`: the spawned script was stopped.
+9. On the fix branch only, open the RPT and check that `[GLMCP] ready -> listening:...` appears for each context change and no `result ... rejected` line appears for this Exec.
