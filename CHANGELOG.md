@@ -18,3 +18,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 ### Changed
 
 - Protocol version 2: an MCP server and an Extension from different versions refuse each other at `hello`; update both together.
+
+### Fixed
+
+- The first call after restarting Arma 3 no longer fails with a reset connection.

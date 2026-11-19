@@ -38,5 +38,4 @@ Ask for a relaunch every time the Addon or Extension changed, and for the Eden â
 ## Known quirks
 
 - The Exec ids restart at `e0` after each game relaunch, so name the relaunch in the findings.
-- Until `.scratch/beta/issues/21-reconnect-after-game-restart.md` is fixed, the first tool call after a relaunch fails with `os error 10054`; repeat it.
 - Arma's UI language shows in engine messages (Script errors, RPT lines), so expect them localized.
