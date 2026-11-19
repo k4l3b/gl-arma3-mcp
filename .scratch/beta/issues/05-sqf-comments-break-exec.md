@@ -1,6 +1,6 @@
 # SQF sent with comments fails
 
-Status: ready-for-agent
+Status: done
 
 In testing, Claude sent SQF containing comments and the game reported an error. Something should prevent comments from reaching the game (or make them harmless).
 
@@ -42,3 +42,12 @@ In testing, Claude sent SQF containing comments and the game reported an error. 
   - Standards, fixed: the doc comment claimed raw error positions match (only the line and caret do; the engine's byte offset is into the blanked code); the three running line counters were replaced by counting the line only when a `/*` is unclosed.
   - Standards, left: the reviewer read the CLAUDE.md rule "SQF and results must survive the round trip intact" literally and suggested an ADR or rewording it to "transport". The grilling decided no ADR (the rule is about transport); rewording CLAUDE.md is the user's call.
 - **Pending**: the live check in `## Checks` (restart the MCP server first; Arma needs no relaunch). Add a lone-`\r` case.
+
+### 2026-11-19: live check passed (Eden, Arma 2.22, MCP server rebuilt)
+
+- e12 (old e3: line, trailing and block comments) `[1,2]`; e13 (old e5: comment at the end, no newline) `2`; e14 (old e7: block comment alone) `3`.
+- e15: comment-like text in `"..."`, `'...'` and `"x""//""y"`, plus a `// ñandú` comment: all strings intact.
+- e16: `/* ñññ */ 1 + "a"`: line 1, caret under `+` (the comment shows as blank space).
+- e17: error after a three-line block comment with `ñ`: line 4, caret under `+`.
+- Unclosed `/*` on line 2: `unclosed /* comment at line 2`, no `exec:` line (no Exec sent).
+- Not checked: a lone `\r` (the tool call cannot carry a raw CR; a mismatch would only shift the line number), and the new tool description text (cached until a new session).
