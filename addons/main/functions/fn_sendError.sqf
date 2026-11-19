@@ -1,43 +1,36 @@
 /*
  * GLMCP_fnc_sendError
- * Fails an Exec with ok=false (see ADR-0007). The error shown first is the last one recorded: nothing
- * runs after an abort, so it is the one that stopped the Exec. The errors it survived before follow:
+ * Fails an Exec with ok=false (see ADR-0007).
  *
- *   Script error at line 9: <engine message>
- *     1 + "a"
- *         ^
- *   survived before it:
+ * A syntax error in the Exec's own compile is that one error (the EH's second firing is not listed):
+ *
+ *   Script error at line 1: <engine message>
+ *     [1, 2; _x
+ *          ^
+ *   see read_rpt exec e18
+ *
+ * A runtime abort lists every recorded error in source order without naming one as the cause: the
+ * engine reports each scope's first error when the scope ends, so the error that stopped the code may
+ * be any of them, or not reported at all (Eden check of beta 22).
+ *
+ *   Script error, the code stopped:
  *   Script error at line 3: <engine message> x12
  *     _a select 5
  *        ^
+ *   Script error at line 9: <engine message>
+ *     1 + "a"
+ *         ^
  *   see read_rpt exec e18
- *
- * A syntax error fails the Exec before it runs: nothing was survived, and the EH's second firing for
- * the same error is not listed.
  *
  * Arguments: [id, record from GLMCP_fnc_onScriptError, isSyntaxError]
  */
 params ["_id", "_record", "_isSyntax"];
-_record params ["_entries", "_more", "_lastKey", "_last"];
 
 private _lf = toString [10];
-private _msg = [_last] call GLMCP_fnc_formatError;
-
-if (!_isSyntax) then {
-    // Take the aborting firing out of the survived ones: it was merged into an entry or, past the
-    // cap, counted in `more`.
-    private _i = _entries findIf { (_x select 0) isEqualTo _lastKey };
-    if (_i >= 0) then {
-        private _entry = _entries select _i;
-        if ((_entry select 2) > 1) then { _entry set [2, (_entry select 2) - 1]; } else { _entries deleteAt _i; };
-    } else {
-        _more = (_more - 1) max 0;
-    };
-    if (count _entries > 0 || {_more > 0}) then {
-        _msg = _msg + _lf + "survived before it:";
-        { _msg = _msg + _lf + ([_x select 1, _x select 2] call GLMCP_fnc_formatError); } forEach _entries;
-        if (_more > 0) then { _msg = _msg + _lf + format ["... and %1 more", _more]; };
-    };
+private _msg = if (_isSyntax) then {
+    [_record select 2] call GLMCP_fnc_formatError
+} else {
+    "Script error, the code stopped:" + _lf + (([_record] call GLMCP_fnc_formatEntries) joinString _lf)
 };
 
 [_id, false, _msg + _lf + "see read_rpt exec " + _id] call GLMCP_fnc_sendResult;

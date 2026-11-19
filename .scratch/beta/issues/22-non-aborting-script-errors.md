@@ -60,6 +60,18 @@ Some Script errors are logged by the engine while the script carries on: `[1, 2]
     - accents before the caret
     - `spawn` Mode
 
+## Design amended after the Eden check (2026-11-19, Q12–Q14)
+
+The Eden check showed:
+- The engine reports an error only when its scope ends, and only the first error of each scope.
+- An abort in a scope that already holds an error is never reported.
+- Errors inside object EHs arrive with an empty stack trace.
+
+So these points of the agreed design above are replaced:
+- **Aborted Exec (replaces "An aborted Exec shows the last error" and "Aborted layout")**: the message names no cause. It is `Script error, the code stopped:`, then every recorded error, then one pointer. The `execute_sqf` description explains why the error that stopped the code may be any of them, or missing. A syntax error in the Exec's own compile is still that one error.
+- **Order (Q13)**: entries are listed in source order (line, then position), in both the `ok` block and the abort list, not in the order they were reported.
+- **Scope (Q14)**: errors inside object EHs (`Deleted`, probably `HandleDamage`) cannot be tied to the Exec and are not reported. This is a documented engine limit (ADR-0007), with no workaround.
+
 ## Notes
 
 - Related: 14 (Script errors fail the Exec), 06 (version compatibility), ADR-0005, ADR-0007.
