@@ -1,0 +1,232 @@
+//! Reading this process's own RPT (`read_rpt`).
+//!
+//! Everything here is blocking file I/O: callers run it on a blocking task in the tokio
+//! runtime, never on the game thread.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Local, NaiveDateTime, Timelike};
+
+/// What the Extension knows about its own process, used to find its RPT. The real DLL fills
+/// it from Windows (`ProcessFacts::current`); tests inject a temp folder and synthetic values.
+#[derive(Debug, Clone)]
+pub struct ProcessFacts {
+    /// The full process command line.
+    pub command_line: String,
+    pub exe_path: PathBuf,
+    pub started_at: DateTime<Local>,
+    /// `%LOCALAPPDATA%`; the default RPT folder is `Arma 3` inside it.
+    pub local_app_data: Option<PathBuf>,
+    /// `rpt_dir` from `glmcp.toml`, already resolved.
+    pub rpt_dir: Option<PathBuf>,
+}
+
+impl ProcessFacts {
+    /// The facts of the running process. `rpt_dir` is left unset.
+    pub fn current() -> Self {
+        Self {
+            command_line: raw_command_line(),
+            exe_path: std::env::current_exe().unwrap_or_default(),
+            started_at: process_start_time().unwrap_or_else(Local::now),
+            local_app_data: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            rpt_dir: None,
+        }
+    }
+}
+
+/// The command line exactly as Windows holds it, quotes included (`GetCommandLineW`).
+fn raw_command_line() -> String {
+    use windows_sys::Win32::System::Environment::GetCommandLineW;
+
+    // SAFETY: GetCommandLineW returns a pointer to a NUL-terminated UTF-16 string owned by the
+    // process, valid for its whole lifetime; it is only read up to the terminator.
+    unsafe {
+        let ptr = GetCommandLineW();
+        if ptr.is_null() {
+            return String::new();
+        }
+        let len = (0..).take_while(|&i| *ptr.add(i) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
+    }
+}
+
+/// When this process was created, from `GetProcessTimes`.
+fn process_start_time() -> Option<DateTime<Local>> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the pseudo handle of the current process is always valid, and every out
+    // pointer refers to a live, writable FILETIME.
+    let ok = unsafe {
+        GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user)
+    };
+    if ok == 0 {
+        return None;
+    }
+    // 100 ns intervals since 1601-01-01 UTC.
+    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+    let since_epoch = ticks.checked_sub(UNIX_EPOCH_TICKS)?;
+    let secs = i64::try_from(since_epoch / 10_000_000).ok()?;
+    let nanos = u32::try_from((since_epoch % 10_000_000) * 100).ok()?;
+    DateTime::from_timestamp(secs, nanos).map(|t| t.with_timezone(&Local))
+}
+
+/// The selected lines of an RPT, ready to be sent as `Response::Rpt`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RptRead {
+    pub file: String,
+    pub text: String,
+    pub truncated: bool,
+    pub notes: Vec<String>,
+}
+
+/// The filters of one `ReadRpt` request.
+#[derive(Debug, Clone, Default)]
+pub struct Filters {
+    pub exec: Option<String>,
+    pub pattern: Option<String>,
+    pub lines: Option<u32>,
+}
+
+/// Finds this process's RPT and returns its selected tail. `Err` is the message for the
+/// client.
+pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, String> {
+    let folder = rpt_folder(facts)?;
+    let path = find_rpt(&folder, facts)?;
+    let tail = read_tail(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let notes = Vec::new();
+    let lines = select(&tail, filters);
+    let (text, truncated) = cap(&lines, RESPONSE_CAP);
+    Ok(RptRead { file, text, truncated, notes })
+}
+
+/// Most UTF-8 bytes of RPT text in one response.
+pub const RESPONSE_CAP: usize = 64 * 1024;
+
+/// Joins `lines` with `\n`, keeping the last ones that fit in `max` bytes. A last line longer
+/// than `max` keeps its end, cut on a character boundary. `true` when anything was dropped.
+fn cap(lines: &[&str], max: usize) -> (String, bool) {
+    let mut kept = 0;
+    let mut size = 0;
+    for line in lines.iter().rev() {
+        let add = line.len() + usize::from(kept > 0);
+        if size + add > max {
+            break;
+        }
+        size += add;
+        kept += 1;
+    }
+    let truncated = kept < lines.len();
+    if kept == 0 && truncated {
+        let last = lines[lines.len() - 1];
+        let mut from = last.len() - max;
+        while !last.is_char_boundary(from) {
+            from += 1;
+        }
+        return (last[from..].to_string(), true);
+    }
+    (lines[lines.len() - kept..].join("\n"), truncated)
+}
+
+/// Lines returned when the request does not say how many.
+pub const DEFAULT_LINES: u32 = 200;
+/// Larger `lines` values are clamped to this.
+pub const MAX_LINES: u32 = 2000;
+
+/// Applies the filters in order: `exec` (not yet honoured), `pattern`, then `lines`.
+fn select<'a>(tail: &'a Tail, filters: &Filters) -> Vec<&'a str> {
+    let mut lines: Vec<&str> = tail.lines.iter().map(String::as_str).collect();
+    if let Some(pattern) = filters.pattern.as_deref().map(str::to_lowercase) {
+        lines.retain(|l| l.to_lowercase().contains(&pattern));
+    }
+    let keep = filters.lines.unwrap_or(DEFAULT_LINES).min(MAX_LINES) as usize;
+    lines.split_off(lines.len().saturating_sub(keep))
+}
+
+/// The folder holding the RPT.
+fn rpt_folder(facts: &ProcessFacts) -> Result<PathBuf, String> {
+    facts
+        .local_app_data
+        .as_ref()
+        .map(|d| d.join("Arma 3"))
+        .ok_or_else(|| "no RPT folder: %LOCALAPPDATA% is not set".to_string())
+}
+
+/// How far before the process start time an RPT's name may be: the name has whole seconds and
+/// the two clocks are read at different moments.
+const START_TOLERANCE: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
+
+/// The newest `<exe stem>_YYYY-MM-DD_hh-mm-ss.rpt` in `folder` named at or after the process
+/// start: one RPT per process start, so older ones belong to earlier runs, and the exe stem
+/// keeps a client's and a server's RPTs apart.
+fn find_rpt(folder: &Path, facts: &ProcessFacts) -> Result<PathBuf, String> {
+    let stem = facts.exe_path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let prefix = format!("{}_", stem.to_lowercase());
+    let started = facts.started_at.naive_local().with_nanosecond(0).unwrap_or_default();
+    let earliest = started - START_TOLERANCE;
+    let not_found = || format!("no RPT found in {}", folder.display());
+    let entries = std::fs::read_dir(folder).map_err(|_| not_found())?;
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let stamp = name.strip_prefix(&prefix)?.strip_suffix(".rpt")?;
+            let at = NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d_%H-%M-%S").ok()?;
+            (at >= earliest).then(|| (at, entry.path()))
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, path)| path)
+        .ok_or_else(not_found)
+}
+
+/// How much of the end of an RPT is read at most: a Dedicated server's RPT can reach hundreds
+/// of MB.
+pub const SCAN_WINDOW: u64 = 8 * 1024 * 1024;
+
+/// The decoded lines at the end of an RPT.
+struct Tail {
+    lines: Vec<String>,
+    /// The window held the whole file. When false, earlier lines exist but were not read
+    /// (an Exec not found may lie before the window).
+    #[allow(dead_code)] // Read by the `exec` filter (ticket 04).
+    whole_file: bool,
+}
+
+/// Reads the last `SCAN_WINDOW` bytes as lossy UTF-8 lines, CRLF or LF. A first line cut by
+/// the window start is dropped.
+fn read_tail(path: &Path) -> std::io::Result<Tail> {
+    let mut file = open_shared(path)?;
+    let len = file.metadata()?.len();
+    let whole_file = len <= SCAN_WINDOW;
+    // Mid-file, read one byte before the window too: dropping everything up to the first `\n`
+    // then drops only that byte when the window starts a line, or the cut line otherwise.
+    let start = len.saturating_sub(SCAN_WINDOW + 1);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::with_capacity((len - start) as usize);
+    file.take(len - start).read_to_end(&mut bytes)?;
+    if !whole_file {
+        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
+        bytes.drain(..cut);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lines = text.lines().map(String::from).collect();
+    Ok(Tail { lines, whole_file })
+}
+
+/// Opens the RPT for reading while the game keeps writing it: full read/write/delete sharing.
+fn open_shared(path: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .open(path)
+}

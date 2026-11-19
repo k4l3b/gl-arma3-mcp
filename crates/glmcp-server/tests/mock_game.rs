@@ -46,6 +46,7 @@ impl MockGame {
                             None => Response::Hello { info: Some(game_info()) },
                         },
                         Request::Info => Response::Info { info: Some(game_info()) },
+                        Request::ReadRpt { pattern, lines, .. } => read_rpt_reply(pattern, lines),
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
                             // Like the Extension: an internal id distinct from the client's,
@@ -75,6 +76,51 @@ impl MockGame {
         self.task.abort();
         let _ = self.task.await;
     }
+}
+
+const NO_RPT: &str = r"no RPT found in C:\Users\me\AppData\Local\Arma 3";
+const RPT_FILE: &str = "Arma3_x64_2026-11-19_10-00-00.rpt";
+
+/// Canned `ReadRpt` replies: pattern `missing` fails like the Extension with no RPT; otherwise
+/// the text echoes the filters, `lines: 1` sets `truncated`, and there is always one note.
+fn read_rpt_reply(pattern: Option<String>, lines: Option<u32>) -> Response {
+    if pattern.as_deref() == Some("missing") {
+        return Response::Error { id: None, message: NO_RPT.into() };
+    }
+    Response::Rpt {
+        file: RPT_FILE.into(),
+        text: format!("pattern={pattern:?}\nlines={lines:?} ñ"),
+        truncated: lines == Some(1),
+        notes: vec!["note one".into()],
+    }
+}
+
+#[tokio::test]
+async fn read_rpt_against_mock() {
+    let game = MockGame::start(0, None, answer("")).await;
+    let reply = client(game.port).read_rpt(None, Some("Error".into()), Some(20)).await.unwrap();
+    assert_eq!(reply.file, RPT_FILE);
+    assert_eq!(reply.text, "pattern=Some(\"Error\")\nlines=Some(20) ñ");
+    assert_eq!(reply.notes, vec!["note one".to_string()]);
+    assert!(!reply.truncated);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn read_rpt_truncated_flag_reaches_the_caller() {
+    let game = MockGame::start(0, None, answer("")).await;
+    assert!(client(game.port).read_rpt(None, None, Some(1)).await.unwrap().truncated);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn read_rpt_failure_maps_to_remote_error_and_keeps_the_session() {
+    let game = MockGame::start(0, None, answer("")).await;
+    let c = client(game.port);
+    let r = c.read_rpt(None, Some("missing".into()), None).await;
+    assert_eq!(r, Err(ClientError::Remote(NO_RPT.into())));
+    assert!(c.is_connected().await);
+    game.stop().await;
 }
 
 fn answer(s: &'static str) -> Handler {
@@ -187,7 +233,7 @@ async fn silent_game_times_out() {
 
 mod tools {
     use super::*;
-    use glmcp_server::tools::{ArmaServer, ExecuteSqfParams, InstanceParams};
+    use glmcp_server::tools::{ArmaServer, ExecuteSqfParams, InstanceParams, ReadRptParams};
     use rmcp::handler::server::wrapper::Parameters;
     use rmcp::model::CallToolResult;
 
@@ -266,6 +312,40 @@ mod tools {
         let r = server(free_port()).execute_sqf(params("1", Some("nope"))).await.unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains("local"));
+    }
+
+    fn rpt_params(pattern: Option<&str>, lines: Option<u32>) -> Parameters<ReadRptParams> {
+        Parameters(ReadRptParams { instance: None, pattern: pattern.map(String::from), lines })
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_shows_file_notes_and_lines() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let r = server(game.port).read_rpt(rpt_params(Some("Error"), None)).await.unwrap();
+        assert_ne!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.starts_with(&format!("rpt: {RPT_FILE}\nnote: note one\n\n")), "{t}");
+        assert!(t.ends_with("pattern=Some(\"Error\")\nlines=None ñ"), "{t}");
+        assert!(!t.contains("truncated"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_says_when_truncated() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let t = text(&server(game.port).read_rpt(rpt_params(None, Some(1))).await.unwrap());
+        assert!(t.contains("truncated"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_failure_is_a_tool_error_with_the_message() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let r = server(game.port).read_rpt(rpt_params(Some("missing"), None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.contains(NO_RPT) && t.contains("\"local\""), "{t}");
+        game.stop().await;
     }
 
     #[tokio::test]
