@@ -552,7 +552,7 @@ mod tests {
         };
         let sent = link.sent.lock().unwrap();
         assert_eq!(sent[0].1[1], "call");
-        // The id the game was given is the one the client sees.
+        // The id the game was given is the one the MCP server sees.
         assert_eq!(exec_id.as_deref(), Some(sent[0].1[0].as_str()));
         assert!(sent[0].1[0].starts_with('e'));
     }
@@ -738,7 +738,7 @@ mod tests {
 
             const RPT: &str = "Arma3_x64_2026-11-19_10-00-01.rpt";
 
-            /// A client started with `args` after the exe, with an empty `%LOCALAPPDATA%`.
+            /// A Game client started with `args` after the exe, with an empty `%LOCALAPPDATA%`.
             fn with_args(appdata: &Path, exe: &str, args: &str) -> ProcessFacts {
                 ProcessFacts { command_line: format!("\"{exe}\" {args}"), ..facts(appdata, exe) }
             }
@@ -831,7 +831,7 @@ mod tests {
             assert!(notes.is_empty(), "{notes:?}");
         }
 
-        /// A folder shared by a client and a server, with older runs of both.
+        /// A folder shared by a Game client and a Dedicated server, with older runs of both.
         fn shared_folder(rpts: &Path) {
             write(rpts, "Arma3_x64_2026-11-18_22-00-00.rpt", "client yesterday");
             write(rpts, "arma3_x64_2026-11-19_09-59-58.rpt", "client earlier today");
@@ -844,7 +844,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn client_picks_its_own_run_among_client_and_server_rpts() {
+        async fn game_client_picks_its_own_run_in_a_shared_folder() {
             let (dir, rpts) = appdata();
             shared_folder(&rpts);
             let (file, text, ..) = rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
@@ -855,7 +855,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn server_picks_its_own_run_among_client_and_server_rpts() {
+        async fn dedicated_server_picks_its_own_run_in_a_shared_folder() {
             let (dir, rpts) = appdata();
             shared_folder(&rpts);
             let exe = r"D:\Server\arma3server_x64.exe";
@@ -1079,7 +1079,7 @@ mod tests {
         mod exec_filter {
             use super::*;
 
-            /// Sends `ReadRpt` with all three filters to a client whose only RPT holds `text`.
+            /// Sends `ReadRpt` with all three filters to a Game client whose only RPT holds `text`.
             async fn read_exec(
                 text: &str,
                 exec: &str,
