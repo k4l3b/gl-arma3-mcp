@@ -181,5 +181,7 @@ Left as is (judgement calls):
 - terse locals in `fn_formatError`
 - the `_isSyntax` flag
 
-Checks: each new body was probed in-game as a local function on Arma 3 2.22, covering the cut pieces, an empty result, errorPos past the end and negative, grouping, and the window on a surrogate. Pending: a relaunch on this build, then the emoji-at-the-boundary result through `execute_sqf`.
+Checks: each new body was probed in-game as a local function on Arma 3 2.22, covering the cut pieces, an empty result, errorPos past the end and negative, grouping, and the window on a surrogate. Eden check on the real build (Arma relaunched on `a339329`), run by Claude over the live MCP link. Both pass:
+- A result with `𝄞` at the 1984-unit boundary comes back intact (`…x𝄞end`; it was `…x��end`).
+- An abort with `𝄞` before both carets shows the caret correctly on each line.
 
