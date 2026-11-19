@@ -1,14 +1,30 @@
 # First request after a game restart fails with a reset connection
 
-Status: needs-triage
+Status: ready-for-agent
 
 Found in: `feat/beta-04-rpt` (Eden check, 2026-11-19)
 
 After Arma 3 is restarted while the MCP server keeps running, the first tool call on that Instance fails with `os error 10054` (connection reset). A second call works.
 
-`GameClient::request` (`crates/glmcp-server/src/client.rs`) reuses the cached connection; the write or read on the dead socket fails, the connection is dropped, and only the *next* request reconnects. The `reconnects_after_restart` test covers the reconnect, not the lost first call.
+`GameClient::request` (`crates/glmcp-server/src/client.rs`) reuses the cached Session without checking it. That Session belongs to the previous Instance run, so it is stale. The write or the read fails, the Session is dropped, and only the *next* request opens a new one. The `reconnects_after_restart` test covers the reconnect, not the lost first call.
 
-## Notes
+On Windows, a write to a dead socket usually succeeds (it only fills the kernel buffer), and the reset surfaces on the read. Retrying only when the write fails would therefore miss the common case.
 
-- A retry is safe for `info` and `read_rpt` (read-only). For `exec` it is safe only when the request was never written; if the write succeeded and the read failed, the game may have run the code, so retrying could run it twice.
-- An option: before sending, detect a closed socket (e.g. a non-blocking read that sees EOF/reset) and reconnect first; or retry once when the *write* fails.
+## Design (settled in a grilling session, 2026-11-19)
+
+1. **Check before sending.** Before writing on a reused Session, `request()` does a non-blocking read on the socket. The protocol is strict request/reply, so an idle Session never has anything to read. Any readable state (EOF, an error, or stray bytes) means the Session is stale or out of sync: drop it, open a new Session, then send. This covers `info`, `read_rpt` and `exec` alike, and never runs anything twice, because nothing was sent on the stale Session.
+2. **Backstop: retry once on a new Session**, only when the failing Session was *reused* (not opened by this same call), and only on `NotConnected`:
+   - `info`, `read_rpt`: retry on any `NotConnected` (both are read-only).
+   - `exec`: retry only when the **write** failed. Every request is one `\n`-terminated line, so a failed `write_all` means the game never received a complete line and ran nothing. If the write succeeded and the read failed, the game may have run the code: return the error and do not retry. Explain this rule in a code comment.
+   - Never retry on `NoReply`, `Remote` or `Protocol`.
+3. **Log**: `session closed: stale (game restarted?)` when the check finds a stale Session, followed by the usual `session opened`; `retrying on a new session` when the backstop fires. The tool output is unchanged.
+
+## Acceptance
+
+- [ ] `reconnects_after_restart` (`crates/glmcp-server/tests/mock_game.rs`) asserts that the **first** call after a restart succeeds, for `info`, `read_rpt` and `exec`.
+- [ ] New test: the mock game reads an `exec` line, then drops the socket without replying. The call fails, and the mock received the `exec` exactly once.
+- [ ] `CHANGELOG.md` under `## Unreleased`: "The first call after restarting Arma 3 no longer fails with a reset connection."
+- [ ] `.\check.ps1` passes.
+- [ ] Live check: restart Arma 3 with the MCP server running, then the first `get_game_info` succeeds. No other Eden check is needed (MCP server only; the Addon and Extension are untouched).
+
+No ADR: the change is easy to reverse and no CLAUDE.md rule changes.
