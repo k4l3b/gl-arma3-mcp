@@ -65,9 +65,9 @@ pub struct ReadRptParams {
     pub lines: Option<u32>,
 }
 
-const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 3 report file: script errors with expression, position and file/line, diag_log output, engine messages). Works for a remote dedicated server too.\n\
+const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 3 report file: Script errors with expression, position and file/line, diag_log output, engine messages). Works for a remote dedicated server too.\n\
 \n\
-- `exec`: an Exec id from an execute_sqf result (its `exec:` line, e.g. \"e42\"): keep only the lines that Exec wrote, from its `[GLMCP] exec e42 begin` marker to its `end` marker. With no end marker (the code stopped on a script error, is still running, timed out or was cancelled) the lines run to the end of the file and a note says later lines may belong to other scripts. In \"spawn\" mode other scheduled scripts can write between the markers too.\n\
+- `exec`: an Exec id from an execute_sqf result (its `exec:` line, e.g. \"e42\"): keep only the lines that Exec wrote, from its `[GLMCP] exec e42 begin` marker to its `end` marker. With no end marker (the code stopped on a Script error, is still running, timed out or was cancelled) the lines run to the end of the file and a note says later lines may belong to other scripts. In \"spawn\" mode other scheduled scripts can write between the markers too.\n\
 - `pattern`: keep only lines containing this text (case-insensitive substring), e.g. \"Error\" or your own diag_log tag.\n\
 - `lines`: how many of the last (matching) lines to return; default 200, maximum 2000.\n\
 Filters apply in that order: `exec`, then `pattern`, then `lines`.\n\
@@ -221,7 +221,7 @@ impl ServerHandler for ArmaServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("glmcp-arma3-server", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
+            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (Script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
         )
     }
 }

@@ -67,3 +67,22 @@ Eden check, run by Claude over the live MCP link (Arma 3 2.22), in Eden, an SP p
 - Accents: `_errorPos` turned out to be a **UTF-8 byte offset**; the first build put the caret 2 columns late after `ñandú`. Fixed (bytes to characters) and rechecked with `ñandú` and `€ñ`.
 - Not checked: the `in <file> at line N` header (no file-based error could be produced in Eden), Dedicated server (15), `-showScriptErrors` off.
 - Side finding: after each Arma restart the first tool call fails with "not connected" (os error 10054) and the next one reconnects (21).
+
+### 2026-11-19 (code review, PR #17)
+
+Implementation: commit `0327b50`; review fixes in the following commit on `fix/14-script-errors`. `.\check.ps1` and `.\build.ps1` (HEMTT linter) pass; the Eden check passed (entry above).
+
+`/code-review` against `main`:
+
+- **Fixed:**
+  - The GLOSSARY "Script error" entry said it always fails the Exec; it now says it fails the Exec only when it stops the code (22 uses the term for survived errors).
+  - Blank line inside CHANGELOG `### Added`.
+  - "Script error" capitalized in user-facing text (Extension log, RPT line, `read_rpt` note and description).
+  - Comment on the stack order (outermost first, so the last `_glmcp_id` match is the innermost frame; spike e1).
+  - The `fn_exec` comment on the `end` marker now says a syntax error still writes it.
+- **Moved to 22:** "first error only" can report a survived error rather than the one that stopped the Exec; a synchronous EH's errors are recorded under the Exec.
+- **Left as is, deliberately:**
+  - Duplicated stale-handler guards and finish tails, the positional error tuple, and `GLMCP_handles` holding `scriptNull`/handle/absent: small functions, no helper convention in the repo.
+  - The `/.mcp-live/` `.gitignore` line: it is needed for the live MCP link used by the Eden check.
+  - ADR-0007 is 4 sentences instead of 1–3.
+- **Pending:** nothing beyond what "Not checked" lists above (file header, Dedicated server, `-showScriptErrors` off), which are follow-ups, not checks of this ticket.
