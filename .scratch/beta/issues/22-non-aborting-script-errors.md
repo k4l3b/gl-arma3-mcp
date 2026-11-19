@@ -6,11 +6,11 @@ Some Script errors are logged by the engine while the script carries on: `[1, 2]
 
 ## Agreed design (2026-11-19, grilling session)
 
-- **Survived errors are reported** with the result. The Exec stays `ok=true` (the tool call is a success) and the result string is unchanged (ADR-0005). The errors go in the tool output's trailer, under a `script errors (N):` block before `exec:`/`duration:`:
+- **Survived errors are reported** with the result. The Exec stays `ok=true` (the tool call is a success) and the result string is unchanged (ADR-0005). The errors go in the tool output's trailer, under a `script errors:` block before `exec:`/`duration:` (no count in the heading: the firings past the cap are the `... and N more` entry):
   ```
   [1,2,nil]
 
-  script errors (2):
+  script errors:
   Script error at line 3: <engine message>
     _a select 5
        ^
@@ -27,16 +27,16 @@ Some Script errors are logged by the engine while the script carries on: `[1, 2]
   Script error at line 9: <engine message>
     1 + "a"
         ^
-  survived before it (1):
+  survived before it:
   Script error at line 3: <engine message> ×12
     _a select 5
        ^
   see read_rpt exec e42
   ```
-- **Cap**: at most 10 entries per Exec plus the total count (`… and 340 more`). On an abort the last error is always kept on top of the cap.
+- **Cap**: at most 10 entries per Exec; the firings past them are one last `... and 340 more` entry. On an abort the last error is always kept on top of the cap.
 - **Merging**: repeats of the same error (same line, position and message) are one entry with a count (`×340`); they use one slot of the cap and still add to the total.
 - **Format**: each entry uses the same block as the failure message (`Script error at line N: <message>`, source line, caret), built by the same code as `GLMCP_fnc_sendError`; one `see read_rpt exec eN` at the end, not per entry.
-- **Syntax errors**: the EH fires twice for one syntax error (e1/e17); the duplicate is still dropped, so the failure never shows `×2`.
+- **Syntax errors**: the EH fires twice for one syntax error (e1/e17); the duplicate is still dropped, so the failure never shows `×2`. A failing `compile` inside the user's code, which the code survives, shows as one entry `×2`.
 - **Scope**: errors recorded under the Exec by the existing stack rule (ADR-0007), including EHs that run synchronously inside a `call` Exec (e.g. `HandleDamage` from `setDamage`). Errors in scripts the Exec `spawn`s stay out.
 - **Timeout or cancel**: survived errors are dropped; the timeout message keeps its `read_rpt` hint.
 - **Transport**:
