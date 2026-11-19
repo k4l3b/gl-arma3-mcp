@@ -24,3 +24,4 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 - An `execute_sqf` result with a character past U+FFFF (e.g. an emoji) at a 1984-character boundary no longer comes back with `��` in its place.
 - The first call after restarting Arma 3 no longer fails with a reset connection.
+- `execute_sqf` code with `//` or `/* */` comments no longer fails with "invalid number": the MCP server blanks comments outside strings before sending, keeping Script error lines and positions; an unclosed `/*` fails the call without running anything. Preprocessor directives (`#define`, ...) are still not supported.

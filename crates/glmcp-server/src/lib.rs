@@ -2,4 +2,5 @@
 
 pub mod client;
 pub mod instances;
+pub mod sqf;
 pub mod tools;
