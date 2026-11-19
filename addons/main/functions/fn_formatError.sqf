@@ -16,24 +16,24 @@ params ["_error", ["_count", 1]];
 _error params ["_text", "_file", "_line", "_pos", "_content"];
 
 // The line holding the error position, by characters (toArray) so accents never split.
-// `for` (unlike `while`) has no 10000 iteration cap in unscheduled code.
-private _chars = toArray _content;
+// This runs unscheduled once per reported error, and the code can be 100 KB or more, so only the bytes
+// around the error are converted: walking the whole code froze the game for 2 s with 10 errors at the
+// end of 100 KB. errorPos is a UTF-8 byte offset, and `select` on a string counts bytes too. 648 bytes
+// each side hold at least 161 whole characters (4 bytes at most each); a character cut at the far end
+// of a slice turns into U+FFFD, beyond anything the scans below look at.
+private _b0 = ((_pos min count _content) - 648) max 0;
+private _before = toArray (_content select [_b0, _pos - _b0]);
+private _chars = _before + toArray (_content select [_pos, 648]);
 private _n = count _chars;
-// errorPos is a UTF-8 byte offset: turn it into a character index.
-private _bytes = 0;
-private _charPos = _n;
-for "_i" from 0 to (_n - 1) do {
-    if (_bytes >= _pos) exitWith { _charPos = _i; };
-    private _c = _chars select _i;
-    _bytes = _bytes + ([[[4, 3] select (_c < 65536), 2] select (_c < 2048), 1] select (_c < 128));
-};
-_pos = _charPos max 0;
-private _start = 0;
-for "_i" from (_pos - 1) to 0 step -1 do {
+_pos = count _before;
+// Line start and end, looking at most 161 characters away: a longer line is cut to the 160-character
+// window below anyway, so a bound reached here only means "the line goes on".
+private _start = (_pos - 161) max 0;
+for "_i" from (_pos - 1) to _start step -1 do {
     if ((_chars select _i) == 10) exitWith { _start = _i + 1; };
 };
-private _end = _n;
-for "_i" from _pos to (_n - 1) do {
+private _end = (_pos + 161) min _n;
+for "_i" from _pos to (_end - 1) do {
     if ((_chars select _i) in [10, 13]) exitWith { _end = _i; };
 };
 
@@ -44,8 +44,9 @@ if (_to - _from > 160) then {
     _from = (_pos - 80) max _start;
     _to = (_from + 160) min _end;
 };
-// The caret keeps the line's tabs so it lines up under the error position.
-private _pad = (_chars select [_from, _pos - _from]) apply { [32, 9] select (_x == 9) };
+// The caret keeps the line's tabs so it lines up under the error position. toArray gives a character
+// past U+FFFF as a UTF-16 surrogate pair: its low half (56320-57343) takes no column of its own.
+private _pad = ((_chars select [_from, _pos - _from]) select { _x < 56320 || {_x > 57343} }) apply { [32, 9] select (_x == 9) };
 
 private _where = if (_file == "") then { format ["at line %1", _line] } else { format ["in %1 at line %2", _file, _line] };
 // 215 is the multiplication sign; written as a code point to keep this file ASCII.
