@@ -45,22 +45,22 @@ if (_glmcp_id in GLMCP_errors) exitWith {
 // here instead of the engine's unhandled path. The ScriptError EH sees such a throw with an empty stack
 // trace (it cannot be tied to the Exec), and in a scheduled script it leaves the scheduler re-reporting it
 // every frame until the mission is reloaded, breaking later scheduled scripts. The try's value is the
-// code's value, nil included.
+// code's value, nil included. The thrown value is wrapped in an array: its `str` can be "" (`text ""`).
 if (_glmcp_mode == "spawn") then {
     private _glmcp_handle = [_glmcp_id, _glmcp_code] spawn {
         params ["_glmcp_id", "_glmcp_code"];
-        private _glmcp_thrown = "";
+        private _glmcp_thrown = [];
         private _glmcp_ret = try { [] call _glmcp_code } catch {
-            _glmcp_thrown = if (isNil "_exception") then { "nil" } else { str _exception };
+            _glmcp_thrown = [if (isNil "_exception") then { "nil" } else { str _exception }];
             nil
         };
         [_glmcp_id, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }, _glmcp_thrown] call GLMCP_fnc_finishExec;
     };
     GLMCP_handles set [_glmcp_id, _glmcp_handle];
 } else {
-    private _glmcp_thrown = "";
+    private _glmcp_thrown = [];
     private _glmcp_ret = try { [] call _glmcp_code } catch {
-        _glmcp_thrown = if (isNil "_exception") then { "nil" } else { str _exception };
+        _glmcp_thrown = [if (isNil "_exception") then { "nil" } else { str _exception }];
         nil
     };
     [_glmcp_id, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }, _glmcp_thrown] call GLMCP_fnc_finishExec;

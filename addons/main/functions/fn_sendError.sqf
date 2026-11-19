@@ -36,26 +36,29 @@
 params ["_id", ["_record", []], "_kind", ["_thrown", ""]];
 
 private _lf = toString [10];
-private _entries = {
-    if (_record isEqualTo []) then { [] } else { [_record] call GLMCP_fnc_formatEntries }
+// The recorded errors as texts; a syntax error uses only its last one, so it skips this.
+private _entryTexts = if (_kind == "syntax" || {_record isEqualTo []}) then { [] } else {
+    [_record] call GLMCP_fnc_formatEntries
 };
 private _msg = switch (_kind) do {
     case "syntax": { [_record select 2] call GLMCP_fnc_formatError };
     case "throw": {
-        private _texts = call _entries;
         private _m = "Script error, the code stopped: uncaught throw" + _lf + "  " + _thrown;
-        if (_texts isNotEqualTo []) then {
-            _m = _m + _lf + "survived before it:" + _lf + (_texts joinString _lf);
+        if (_entryTexts isNotEqualTo []) then {
+            _m = _m + _lf + "survived before it:" + _lf + (_entryTexts joinString _lf);
         };
         _m
     };
-    default {
-        private _texts = call _entries;
-        if (_texts isEqualTo []) then {
+    case "abort": {
+        if (_entryTexts isEqualTo []) then {
             "Script error, the code stopped, but the engine reported no error"
         } else {
-            "Script error, the code stopped:" + _lf + (_texts joinString _lf)
+            "Script error, the code stopped:" + _lf + (_entryTexts joinString _lf)
         };
+    };
+    default {
+        diag_log format ["[GLMCP] sendError %1: unknown kind %2", _id, _kind];
+        "Script error, the code stopped"
     };
 };
 
