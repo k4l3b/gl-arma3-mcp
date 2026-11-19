@@ -14,6 +14,8 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - `read_rpt` finds the RPT under `-profiles=` (the usual Dedicated server setup) without configuration; the optional `rpt_dir` key in `glmcp.toml` points at it for unusual setups; an Instance started with `-noLogs` gets a note that script errors, `diag_log` output and Exec markers are not written to its RPT, and `exec` lookups say so instead of "not found".
 - Every Exec writes `[GLMCP] exec e<n> begin`/`end` markers to the RPT; `read_rpt` with `exec` returns only that Exec's lines, and `execute_sqf`'s description tells Claude to use it when a result is `"nil"` or unexpected.
 
+- A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the first error, its line and position, instead of returning `"nil"` or waiting for the timeout.
+
 ### Changed
 
 - Protocol version 2: an MCP server and an Extension from different versions refuse each other at `hello`; update both together.

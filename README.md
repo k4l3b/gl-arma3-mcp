@@ -120,7 +120,7 @@ claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance server=127.0.0.
 
 ## Known limitations
 
-- SQF syntax and runtime errors are not reported as errors: they usually show up as `"nil"`. Claude can read that Exec's errors with `read_rpt` and its `exec:` id.
+- Script errors fail an Exec only when they stop the code (a syntax error, or a runtime error that aborts the script). Errors the engine logs while the script carries on still come back as `"nil"` or an unexpected value; Claude can read them with `read_rpt` and the Exec's `exec:` id. On an Arma without the `ScriptError` event handler, no Script error is reported.
 - `call` mode does not allow suspension (`sleep`, `waitUntil`) and stops `while` loops after 10,000 iterations.
 - **Warning:** this is remote code execution inside the game. Do not expose the port to the Internet.
 
