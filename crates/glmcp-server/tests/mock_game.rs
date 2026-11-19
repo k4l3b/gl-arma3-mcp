@@ -33,6 +33,16 @@ pub fn game_info() -> GameInfo {
 
 impl MockGame {
     pub async fn start(port: u16, reject: Option<&'static str>, handler: Handler) -> MockGame {
+        Self::start_with_script_errors(port, reject, handler, vec![]).await
+    }
+
+    /// Like `start`, but every `ok` Exec also reports `script_errors` as survived.
+    pub async fn start_with_script_errors(
+        port: u16,
+        reject: Option<&'static str>,
+        handler: Handler,
+        script_errors: Vec<String>,
+    ) -> MockGame {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let task = tokio::spawn(async move {
@@ -63,6 +73,7 @@ impl MockGame {
                                 result: ok.then(|| out.clone()),
                                 error: (!ok).then_some(out),
                                 duration_ms: 1,
+                                script_errors: if ok { script_errors.clone() } else { vec![] },
                             }
                         }
                     };
@@ -252,6 +263,7 @@ async fn game_dying_on(dies_on: fn(&Request) -> bool) -> (u16, Arc<AtomicUsize>,
                         result: Some("again".into()),
                         error: None,
                         duration_ms: 1,
+                        script_errors: vec![],
                     },
                 };
                 w.write_all(encode_line(&resp).as_bytes()).await.unwrap();
@@ -365,6 +377,25 @@ mod tools {
         let t = text(&r);
         assert!(t.contains("42") && t.contains("duration:"), "{t}");
         assert!(t.contains("\nexec: e41\n"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_lists_survived_script_errors_after_the_result() {
+        let errors = vec![
+            "Script error at line 1: Zero divisor\n  [1, 2] select 5\n         ^".to_string(),
+            "... and 3 more".to_string(),
+        ];
+        let game = MockGame::start_with_script_errors(0, None, answer("nil"), errors).await;
+        let r = server(game.port).execute_sqf(params("[1, 2] select 5", None)).await.unwrap();
+        assert_ne!(r.is_error, Some(true), "survived errors keep the Exec a success");
+        assert_eq!(
+            text(&r).split("\n\nexec:").next().unwrap(),
+            "nil\n\nscript errors:\n\
+             Script error at line 1: Zero divisor\n  [1, 2] select 5\n         ^\n\
+             ... and 3 more\n\
+             see read_rpt exec e41"
+        );
         game.stop().await;
     }
 

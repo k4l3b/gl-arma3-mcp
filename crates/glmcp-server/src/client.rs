@@ -58,6 +58,8 @@ pub struct ExecReply {
     pub result: Option<String>,
     pub error: Option<String>,
     pub duration_ms: u64,
+    /// Script errors an `ok` Exec survived, one formatted entry each.
+    pub script_errors: Vec<String>,
 }
 
 /// The selected lines of an Instance's RPT.
@@ -199,10 +201,16 @@ impl GameClient {
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
         let result = match self.request(&req, wait).await {
-            Ok(Response::Exec { id: rid, exec_id, ok, result, error, duration_ms })
-                if rid == id =>
-            {
-                Ok(ExecReply { exec_id, ok, result, error, duration_ms })
+            Ok(Response::Exec {
+                id: rid,
+                exec_id,
+                ok,
+                result,
+                error,
+                duration_ms,
+                script_errors,
+            }) if rid == id => {
+                Ok(ExecReply { exec_id, ok, result, error, duration_ms, script_errors })
             }
             Ok(other) => Err(Failure::Request(unexpected(&other))),
             Err(f) => Err(f),

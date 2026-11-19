@@ -30,14 +30,15 @@ private _glmcp_source = _glmcp_parts joinString "";
 // Script errors (ADR-0007): the Exec is registered in GLMCP_handles before `compile` so that
 // GLMCP_fnc_onScriptError records its errors under _glmcp_id, a local it finds in the stack: do not
 // rename it. A syntax error fails the Exec right here; a runtime abort is caught by
-// GLMCP_fnc_checkAborted, because the aborted code never reaches the lines below.
+// GLMCP_fnc_checkAborted, because the aborted code never reaches the lines below. Errors the code
+// survived are sent just before its result (GLMCP_fnc_sendScriptErrors).
 GLMCP_handles set [_glmcp_id, scriptNull];
 diag_log text format ["[GLMCP] exec %1 begin", _glmcp_id];
 private _glmcp_code = compile _glmcp_source;
 if (_glmcp_id in GLMCP_errors) exitWith {
     diag_log text format ["[GLMCP] exec %1 end", _glmcp_id];
     GLMCP_handles deleteAt _glmcp_id;
-    [_glmcp_id, GLMCP_errors deleteAt _glmcp_id] call GLMCP_fnc_sendError;
+    [_glmcp_id, GLMCP_errors deleteAt _glmcp_id, true] call GLMCP_fnc_sendError;
 };
 
 if (_glmcp_mode == "spawn") then {
@@ -45,15 +46,19 @@ if (_glmcp_mode == "spawn") then {
         params ["_glmcp_id", "_glmcp_code"];
         private _glmcp_ret = [] call _glmcp_code;
         diag_log text format ["[GLMCP] exec %1 end", _glmcp_id];
+        // Errors first: this script is scheduled, and GLMCP_fnc_checkAborted drops the errors of an
+        // Exec that is no longer in GLMCP_handles.
+        private _glmcp_errs = GLMCP_errors deleteAt _glmcp_id;
         GLMCP_handles deleteAt _glmcp_id;
-        GLMCP_errors deleteAt _glmcp_id;
+        if (!isNil "_glmcp_errs") then { [_glmcp_id, _glmcp_errs] call GLMCP_fnc_sendScriptErrors; };
         [_glmcp_id, true, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }] call GLMCP_fnc_sendResult;
     };
     GLMCP_handles set [_glmcp_id, _glmcp_handle];
 } else {
     private _glmcp_ret = [] call _glmcp_code;
     diag_log text format ["[GLMCP] exec %1 end", _glmcp_id];
+    private _glmcp_errs = GLMCP_errors deleteAt _glmcp_id;
     GLMCP_handles deleteAt _glmcp_id;
-    GLMCP_errors deleteAt _glmcp_id;
+    if (!isNil "_glmcp_errs") then { [_glmcp_id, _glmcp_errs] call GLMCP_fnc_sendScriptErrors; };
     [_glmcp_id, true, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }] call GLMCP_fnc_sendResult;
 };
