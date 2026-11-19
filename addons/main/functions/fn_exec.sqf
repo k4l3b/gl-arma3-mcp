@@ -20,17 +20,23 @@ if (_glmcp_received < _glmcp_total) exitWith {
 };
 GLMCP_inbox deleteAt _glmcp_id;
 
-private _glmcp_code = compile (_glmcp_parts joinString "");
+private _glmcp_source = _glmcp_parts joinString "";
 
+// Exec markers: read_rpt with `exec` returns the RPT lines between them. `begin` comes before
+// `compile` so syntax errors fall inside too. No `end` when a spawned script is terminated.
 if (_glmcp_mode == "spawn") then {
-    private _glmcp_handle = [_glmcp_id, _glmcp_code] spawn {
-        params ["_glmcp_id", "_glmcp_code"];
-        private _glmcp_ret = [] call _glmcp_code;
+    private _glmcp_handle = [_glmcp_id, _glmcp_source] spawn {
+        params ["_glmcp_id", "_glmcp_source"];
+        diag_log text format ["[GLMCP] exec %1 begin", _glmcp_id];
+        private _glmcp_ret = [] call compile _glmcp_source;
+        diag_log text format ["[GLMCP] exec %1 end", _glmcp_id];
         GLMCP_handles deleteAt _glmcp_id;
         [_glmcp_id, true, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }] call GLMCP_fnc_sendResult;
     };
     GLMCP_handles set [_glmcp_id, _glmcp_handle];
 } else {
-    private _glmcp_ret = [] call _glmcp_code;
+    diag_log text format ["[GLMCP] exec %1 begin", _glmcp_id];
+    private _glmcp_ret = [] call compile _glmcp_source;
+    diag_log text format ["[GLMCP] exec %1 end", _glmcp_id];
     [_glmcp_id, true, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }] call GLMCP_fnc_sendResult;
 };
