@@ -21,7 +21,8 @@ _error params ["_text", "_file", "_line", "_pos", "_content"];
 // end of 100 KB. errorPos is a UTF-8 byte offset, and `select` on a string counts bytes too. 648 bytes
 // each side hold at least 161 whole characters (4 bytes at most each); a character cut at the far end
 // of a slice turns into U+FFFD, beyond anything the scans below look at.
-private _b0 = ((_pos min count _content) - 648) max 0;
+_pos = (_pos min count _content) max 0;
+private _b0 = (_pos - 648) max 0;
 private _before = toArray (_content select [_b0, _pos - _b0]);
 private _chars = _before + toArray (_content select [_pos, 648]);
 private _n = count _chars;
@@ -44,8 +45,13 @@ if (_to - _from > 160) then {
     _from = (_pos - 80) max _start;
     _to = (_from + 160) min _end;
 };
-// The caret keeps the line's tabs so it lines up under the error position. toArray gives a character
-// past U+FFFF as a UTF-16 surrogate pair: its low half (56320-57343) takes no column of its own.
+// toArray gives a character past U+FFFF as a UTF-16 surrogate pair: a high half 55296-56319, then a
+// low half 56320-57343. The window must not cut a pair, and the low half takes no column of its own.
+private _c = _chars param [_from, 0];
+if (_c >= 56320 && {_c <= 57343}) then { _from = _from + 1; };
+_c = _chars param [_to - 1, 0];
+if (_to > _from && {_c >= 55296 && {_c <= 56319}}) then { _to = _to - 1; };
+// The caret keeps the line's tabs so it lines up under the error position.
 private _pad = ((_chars select [_from, _pos - _from]) select { _x < 56320 || {_x > 57343} }) apply { [32, 9] select (_x == 9) };
 
 private _where = if (_file == "") then { format ["at line %1", _line] } else { format ["in %1 at line %2", _file, _line] };

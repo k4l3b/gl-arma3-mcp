@@ -155,3 +155,31 @@ On `12f5123`, all pass:
 - **`spawn` Mode, 12 distinct errors**: 10 entries in source order (by line, then position), then `... and 2 more`.
 
 Every check has passed. `HandleDamage` in a preview was not run: object EH errors cannot be attributed (Q14, documented in ADR-0007).
+
+### 2026-11-19 (final code review, fixes on `fix/beta-22-review-fixes`)
+
+Ran `/code-review` against `a180dec`, after the merge in #22.
+
+Superseded: the "As built" part of the implementation comment above was replaced by `12f5123`. It mentions `[entries, more, lastKey, last]`, `survived before it:` and "the last error's key is stored in the record". The record is now `[entries, more, last]`, and an aborted Exec lists every error under `Script error, the code stopped:`.
+
+Fixed:
+- **Error position**: `fn_formatError` clamps errorPos to `0..count content` before slicing; the old per-character loop did that implicitly.
+- **Sort order**: `fn_formatEntries` groups entries by their code (file and source, in first-firing order) before sorting by line and position, because lines of a nested `compile` or a function file cannot be compared with the Exec's.
+- **Surrogate pairs** are never cut:
+  - the 160-character window (`fn_formatError`)
+  - the per-entry cap (`fn_sendScriptErrors`)
+  - result pieces (`fn_sendResult`)
+
+  The last one was an older bug, confirmed live: a result with a `𝄞` at a 1984-unit boundary came back as `��`.
+- The comment in `fn_sendError` now says the syntax error is listed once.
+
+Left as is (judgement calls):
+- the `last` field (clearer than taking the first entry)
+- the duplicated tail of the spawn and call branches in `fn_exec`
+- the two `Response::Exec` arms in `server.rs`
+- positional SQF records
+- terse locals in `fn_formatError`
+- the `_isSyntax` flag
+
+Checks: each new body was probed in-game as a local function on Arma 3 2.22, covering the cut pieces, an empty result, errorPos past the end and negative, grouping, and the window on a surrogate. Pending: a relaunch on this build, then the emoji-at-the-boundary result through `execute_sqf`.
+
