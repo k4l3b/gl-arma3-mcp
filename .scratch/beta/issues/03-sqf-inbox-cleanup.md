@@ -1,6 +1,6 @@
 # Context change leaves spawned Execs running and partial Chunks behind
 
-Status: ready-for-agent
+Status: wontfix
 
 A Game context change fails every pending Exec with "context changed" (`cancel_all`), but nothing tells the Addon. In Eden, `fn_init.sqf` only creates `GLMCP_inbox` and `GLMCP_handles` `if (isNil ...)`, so both survive the re-init:
 
@@ -183,3 +183,148 @@ Same as the Manual check above, but the context change is **Scenario → New**, 
 Outcome:
 - `false` in step 7 and the RPT line present: the bug is real for Eden-only context changes. The Fix above stays, and both Manual checks are run again on the fix branch (both must give `true` and no RPT line).
 - `true` in step 7 and no RPT line: the engine stops spawned scripts on every context change. Close this issue as `wontfix` with both runs as the reason (the remaining partial inbox entry is rare, bounded and harmless).
+
+#### Manual results, check 2
+
+These are the Claude results:
+
+```
+❯ show a local computer timestamp before executing this in Arma 3:
+  run on local, mode call: uiNamespace setVariable ["GLMCP_late", nil]; true
+
+  Called arma3, ran 1 shell command
+
+I ran the command on the local Arma 3 instance and it returned true in 16 ms, so GLMCP_late is now cleared from uiNamespace.
+
+Local computer time just before running it: 2026-11-19 01:44:39.188 (-03:00)
+
+✻ Cogitated for 8s · done 1:44
+
+❯ show a local computer timestamp before executing this in Arma 3:
+  run on local, mode spawn, timeout_ms 120000: sleep 60; uiNamespace setVariable ["GLMCP_late", true]; diag_log "GLMCP_LATE_FIRED"
+
+  Called arma3, ran 1 shell command
+
+I took the timestamp and then ran the script, but the call failed. It's unclear whether the script is still running.
+
+Local time just before running it: 2026-11-19 01:47:00.095 (-03:00)
+
+Result: the call on the local instance (spawn mode, 120000 ms timeout) returned the error context changed after about 11.1 seconds, well before the script's sleep 60 could finish. That error probably means the game left its previous context during the wait, for example a mission ending, restarting or loading.
+
+I can't tell from that error whether the script was stopped or is still running. Checking uiNamespace getVariable "GLMCP_late" once 60 seconds have passed since the start (about 01:48:00 local time) would show whether it fired. If it returns true, the script ran to the end and should also have written GLMCP_LATE_FIRED to the RPT log. I can run that check, plus get_game_info to see what state the game is in now.
+
+✻ Worked for 22s · done 1:47
+
+❯ show a local computer timestamp before executing this in Arma 3:
+  run on local, mode call: isNil {uiNamespace getVariable "GLMCP_late"}
+
+  Called arma3, ran 1 shell command
+
+The variable is still unset. The script from the last run never got to set it.
+
+Local time just before running it: 2026-11-19 01:49:33.689 (-03:00)
+
+Result: isNil {uiNamespace getVariable "GLMCP_late"} returned true in 3 ms, so GLMCP_late is still nil.
+
+That script started at 01:47:00, about 2.5 minutes ago, well past its 60-second sleep. If it had still been running, it would have set the variable to true by around 01:48:00. So the script was most likely stopped when the earlier call hit the context changed error, which also means it probably didn't write GLMCP_LATE_FIRED to the RPT log. Searching the RPT for that line would confirm it.
+
+✻ Cooked for 8s · done 1:49
+```
+
+This is the relevant part of the .rpt file:
+
+```
+1:27:41 DX11 - Initializing DX11 engine.
+ 1:27:41 DX11 - Using DXGI adapter 0 (detected in config).
+ 1:27:41 DX11 - Using DXGI adapter 0.
+ 1:27:41     - adapter description : NVIDIA GeForce RTX 3080 Ti
+ 1:27:41     - adapter vendor ID : 4318
+ 1:27:41     - adapter device ID : 8712
+ 1:27:41     - adapter subsys ID : 949359714
+ 1:27:41     - adapter revision  : 161
+ 1:27:41     - dedicated video memory : 4083154944
+ 1:27:41     - dedicated system memory : 0
+ 1:27:41     - shared system memory : 4260712448
+ 1:27:41     - driver version : 61742/r617_07
+ 1:27:41 InitSound ...
+ 1:27:41 Selected Audio Output: Altavoces (High Definition Audio Device) - Channels: 2, Freq: 48000
+ 1:27:41 InitSound - complete
+ 1:27:42 PhysX3 SDK Init started ...
+ 1:27:42 PhysX3 SDK Init ended.
+ 1:27:45 SimulWeather - Cloud Renderer - noise texture file is not specified!
+ 1:27:48 Loading movesType CfgGesturesMale
+ 1:27:48 Creating action map cache
+ 1:27:48 MovesType CfgGesturesMale load time 48.0 ms
+ 1:27:48 Loading movesType CfgMovesMaleSdr
+ 1:27:48 Reading cached action map data
+ 1:27:48 Warning: looped for animation: a3\anims_f_epa\data\anim\sdr\cts\hubcleaned\briefing\hubbriefing_loop.rtm differs (looped now 0)! MoveName: hubbriefing_ext
+ 1:27:49 Warning: looped for animation: a3\anims_f_epa\data\anim\sdr\cts\hubcleaned\spectator\hubspectator_stand.rtm differs (looped now 1)! MoveName: hubspectator_stand_contact
+ 1:27:49 MovesType CfgMovesMaleSdr load time 1070.0 ms
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 sessionID: 8fbe9d9986ceeb58e40e7f1d7bfaf48774a4b42b
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:49 Unable to retrieve steam ugc detail
+ 1:27:58 CallExtension loaded: glmcp (E:\A3REPO\@gl-arma3-mcp\glmcp_x64.dll) [0.0.0]
+
+ 1:27:58 "[GLMCP] ready -> [""listening:9500"",0,0]"
+ 1:27:58 "[GLMCP] ready -> [""listening:9500"",0,0]"
+ 1:30:22 Starting mission:
+ 1:30:22  Mission file: tempMissionSP
+ 1:30:22  Mission world: VR
+ 1:30:22  Mission directory: C:\Users\kaleb\Documents\Arma 3\missions\tempMissionSP.VR\
+ 1:30:24 "[GLMCP] ready -> [""listening:9500"",0,0]"
+ 1:30:24  Mission id: b1a413fb3f55cc1bc895d19e525e184bccb1d709
+ 1:30:35 "[GLMCP] ready -> [""listening:9500"",0,0]"
+ 1:47:14 "[GLMCP] ready -> [""listening:9500"",0,0]"
+```
+
+And this is the log for the glmcp_client_2026-11-19_01-27.log
+
+```
+2026-11-19 01:27:58.791 game context: mission= world=VR eden=true server=true dedicated=false multiplayer=false version=["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]
+2026-11-19 01:27:58.791 extension 0.1.0 listening on 127.0.0.1:9500
+2026-11-19 01:27:58.792 context changed, pending execs failed: mission= world=VR eden=true server=true dedicated=false multiplayer=false version=["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]
+2026-11-19 01:29:07.960 session s0 opened
+2026-11-19 01:29:09.909 session s0 exec 1 call timeout=10000ms
+2026-11-19 01:29:09.923 session s0 exec 1 (e0) ok in 13 ms
+2026-11-19 01:29:56.972 session s0 exec 2 spawn timeout=120000ms
+2026-11-19 01:30:24.068 context changed, pending execs failed: mission=tempMissionSP world=VR eden=false server=true dedicated=false multiplayer=false version=["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]
+2026-11-19 01:30:24.068 session s0 exec 2 (e1) failed (context changed) in 27095 ms
+2026-11-19 01:30:32.158 session s0 exec 3 call timeout=10000ms
+2026-11-19 01:30:32.160 session s0 exec 3 (e2) ok in 1 ms
+2026-11-19 01:30:35.632 context changed, pending execs failed: mission=tempMissionSP world=VR eden=true server=true dedicated=false multiplayer=false version=["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]
+2026-11-19 01:33:06.720 session s0 exec 4 call timeout=10000ms
+2026-11-19 01:33:06.724 session s0 exec 4 (e3) ok in 4 ms
+2026-11-19 01:41:28.002 session s0 closed
+2026-11-19 01:44:41.250 session s1 opened
+2026-11-19 01:44:41.250 session s1 exec 1 call timeout=10000ms
+2026-11-19 01:44:41.267 session s1 exec 1 (e4) ok in 16 ms
+2026-11-19 01:47:02.967 session s1 exec 2 spawn timeout=120000ms
+2026-11-19 01:47:14.072 context changed, pending execs failed: mission= world=VR eden=true server=true dedicated=false multiplayer=false version=["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]
+2026-11-19 01:47:14.072 session s1 exec 2 (e5) failed (context changed) in 11105 ms
+2026-11-19 01:49:35.656 session s1 exec 3 call timeout=10000ms
+2026-11-19 01:49:35.660 session s1 exec 3 (e6) ok in 3 ms
+```
+#### Conclusion of check 2 (2026-11-19, on `main`)
+
+**Does not reproduce the bug.** The spawn was sent at 01:47:02.967, so the script would have woken at about 01:48:03. Scenario → New ran at 01:47:14 (`mission= world=VR eden=true`, Eden never left) and failed the Exec with `context changed`. At 01:49:35 `GLMCP_late` was still nil, and the RPT has no `GLMCP_LATE_FIRED` line.
+
+## Comments
+
+### 2026-11-19: wontfix after two manual checks
+
+The planned fix assumed that a `spawn` Exec keeps running after a Game context change fails it. Two runs on `main` show that Arma already stops it:
+
+1. **Preview round trip** (Eden → preview → Eden): the script spawned in Eden never woke up.
+2. **Eden-only change** (Scenario → New, `OnMissionNew`): the script never woke up either.
+
+Both runs used a marker in `uiNamespace` (survives every context change) and an RPT line, and both agree. So the engine already ends scheduled scripts on the context changes that run `fn_init`, and terminating `GLMCP_handles` there would add nothing.
+
+What remains is a partial `GLMCP_inbox` entry when a context change happens while an Exec's Chunks are still arriving. It is rare (all Chunks are queued at once), bounded (at most one per in-flight Exec), never mixes results (internal ids are never reused) and only holds memory. Not worth a change.
+
+The original concern, unbounded growth of the SQF inbox, does not apply: see Notes. `OnMissionLoad` and `OnTerrainNew` were not tested separately; they are the same kind of Eden-only change as `OnMissionNew`.
