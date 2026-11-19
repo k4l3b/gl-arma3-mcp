@@ -7,12 +7,11 @@
  *
  * Arguments: [id, ok, text]
  */
+#include "..\script_component.hpp"
+
 params ["_id", "_ok", "_text"];
 
-// Characters per piece = byte budget / 4 (worst-case UTF-8 width; a doubled '"' is only 2).
-// Budget: MAX_ARG_CHUNK (8192, provisional until measured, see .scratch/beta/issues/08-measure-chunk-limits.md)
-// minus 256 bytes of headroom for the other arguments.
-private _size = floor ((8192 - 256) / 4);
+private _size = GLMCP_ARG_CHUNK_CHARS;
 private _chars = toArray _text;
 private _total = count _chars;
 

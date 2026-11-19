@@ -7,10 +7,11 @@
  *
  * Arguments: [id, record from GLMCP_fnc_onScriptError]
  */
+#include "..\script_component.hpp"
+
 params ["_id", "_record"];
 
-// Characters per entry: same budget as GLMCP_fnc_sendResult (bytes / 4, worst-case UTF-8 width).
-private _size = floor ((8192 - 256) / 4);
+private _size = GLMCP_ARG_CHUNK_CHARS;
 {
     private _chars = (toArray _x) select [0, _size];
     // Never end on the high half of a surrogate pair (see GLMCP_fnc_sendResult).

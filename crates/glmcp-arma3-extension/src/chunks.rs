@@ -1,8 +1,10 @@
 //! Splitting payloads that exceed Arma's callback/argument size limits.
 
-/// Max bytes of payload per `ExtensionCallback`. Provisional until measured
-/// (see .scratch/beta/issues/08-measure-chunk-limits.md).
-pub const MAX_CALLBACK_CHUNK: usize = 8192;
+/// Max bytes per `ExtensionCallback` Chunk (Extension -> Addon). Measured in beta 08 (Arma 3 2.22):
+/// callbacks up to 282 KB arrive intact, and `parseSimpleArray` of a 64 KB one costs about 0.18 ms on the
+/// game thread. The size is half the limit capped at 64 KB, so per-frame work stays bounded. The Addon's
+/// argument size (`GLMCP_MAX_ARG_CHUNK` in `addons/main/script_component.hpp`) was measured separately.
+pub const MAX_CALLBACK_CHUNK: usize = 65536;
 
 /// Payload budget per callback chunk: leaves room for the array framing, the id,
 /// mode, index and total that travel in the same callback.
