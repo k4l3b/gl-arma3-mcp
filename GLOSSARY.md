@@ -63,7 +63,7 @@ _Avoid_: command, job, request (alone)
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
 
 **Script error**:
-An error the engine reports while compiling or running an Exec's SQF. It fails the Exec only when it stops the code (a syntax error, or a runtime error that aborts the script); errors the code survives are reported with the result.
+An error the engine reports while compiling or running an Exec's SQF. It fails the Exec only when it stops the code (a syntax error, a runtime error that aborts the script, or an uncaught `throw`); errors the code survives are reported with the result.
 _Avoid_: SQF error, exception, crash
 
 **Exec marker**:
