@@ -2,7 +2,7 @@
  * GLMCP_fnc_sendError
  * Fails an Exec with ok=false (see ADR-0007).
  *
- * A syntax error in the Exec's own compile is that one error (the EH's second firing is not listed):
+ * A syntax error in the Exec's own compile is that one error, listed once (the EH fires twice for it):
  *
  *   Script error at line 1: <engine message>
  *     [1, 2; _x
