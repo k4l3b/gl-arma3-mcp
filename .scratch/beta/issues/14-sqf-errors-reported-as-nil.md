@@ -1,6 +1,6 @@
 # SQF errors come back as `"nil"`
 
-Status: ready-for-agent
+Status: done
 
 SQF syntax and runtime errors are not reported as errors: the Addon always sends `ok=true`, so a failing script usually shows up as `"nil"`. The PoC design planned to capture errors with the `ScriptError` mission EH (Arma 2.18+), but `fn_init.sqf` does not register it. Its existence and params were never verified (old spike question e).
 
@@ -86,3 +86,7 @@ Implementation: commit `0327b50`; review fixes in the following commit on `fix/1
   - The `/.mcp-live/` `.gitignore` line: it is needed for the live MCP link used by the Eden check.
   - ADR-0007 is 4 sentences instead of 1–3.
 - **Pending:** nothing beyond what "Not checked" lists above (file header, Dedicated server, `-showScriptErrors` off), which are follow-ups, not checks of this ticket.
+
+### 2026-11-19: check passed
+
+Landing this branch through PR #17 passed the pending check: the user accepted the Eden check (run by Claude over the live MCP link), `check.ps1`/`build.ps1` and the code review as the ticket's checks. The items under "Not checked" stay as follow-ups (15, 06, 22).
