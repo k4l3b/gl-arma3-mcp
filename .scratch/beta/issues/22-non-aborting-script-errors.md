@@ -96,3 +96,32 @@ On `improve/beta-22-non-aborting-script-errors`, from `a180dec`: implementation 
   - `spawn` Mode
   - a syntax error (it now shows the EH's second firing, said to be identical)
   - a survived error deep in a ~100 KB payload: `formatError` now runs up to 11 times unscheduled; watch for a frame hitch
+
+### 2026-11-19 (Eden check, first pass)
+
+Setup:
+- Run by Claude in Eden on VR, Arma 3 2.22, with the build of `777d351`.
+- The live MCP server was still an older build (`.mcp-live\bin\` is only refreshed by `live-mcp.ps1`), so it ignores `script_errors`.
+- Abort cases went through `execute_sqf`. Survived cases went straight to the Extension over TCP (a hello and an Exec on port 9500) to read the raw `script_errors`. How the MCP server renders them is covered by `execute_sqf_tool_lists_survived_script_errors_after_the_result`.
+
+Results:
+- **One survived error** (`call`): `ok=true`, the result unchanged, one entry with the caret under `select`. Pass.
+- **Loop + cap**:
+  - A 500-iteration loop is one entry `×500` (the `×` arrives as U+00D7).
+  - 12 more distinct errors give 10 entries and `... and 3 more`.
+  - Pass.
+- **Engine finding: one survived error per scope.** After a survived error, the engine neither logs nor fires the EH for later errors in the same scope. 12 top-level `[n] select 9` lines produced one entry, and the RPT shows the same. Each `call {}` or loop iteration is a new scope and reports again. This also explains e21 in 14.
+- **Survived, then abort, accents before the caret**: the aborting error comes first, with the caret on `+` after `"ñandú €ñ"`. Then `survived before it:` lists the two survived errors (the loop one `×3`, with the aborting firing taken out), then one pointer. Pass.
+- **Syntax error**: one failure, no `×2`, no survived section. Pass.
+- **Synchronous EH**:
+  - In Eden, `setDamage` does not fire `HandleDamage`, `Dammaged` or `Killed`; only `Deleted` (from `deleteVehicle`) fires synchronously.
+  - An error inside that EH fires the `ScriptError` EH with an **empty stack trace**, so it cannot be tied to the Exec and is not reported. That is an engine limit and contradicts design point "Scope" (Q6).
+  - An aborting error inside the EH stops only the EH; the Exec runs to its end with `ok=true`. This answers the open question.
+  - `HandleDamage` itself needs a running simulation (preview); not checked.
+- **`spawn` Mode**: survived errors across `sleep` are delivered with the result (`checkAborted` ran in between and dropped nothing). An abort after a survived error gives the same layout. Pass.
+- **Large payload: FAILED, then fixed.**
+  - 10 survived errors at the end of a 100 KB `call` Exec took **2.16 s** (1–16 ms without errors): `formatError` walked the whole code per character for each entry.
+  - Fixed in `a37157d`: `select` and `count` on strings count bytes (verified), so only 648 bytes around the error are converted.
+  - In-game probe of the new body: 4 entries over 100 KB in 2 ms.
+  - Also fixed: the caret was one column late after a character past U+FFFF, because `toArray` gives it as a surrogate pair (beta 14 had the same flaw).
+- **Pending**: relaunch Arma on `a37157d`, then rerun the large payload and the accents/abort case with the real build.
