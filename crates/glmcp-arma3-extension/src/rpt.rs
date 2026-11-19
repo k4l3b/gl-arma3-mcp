@@ -172,7 +172,8 @@ fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<St
 }
 
 /// The indexes of the last `[GLMCP] exec <id> begin` marker and of the first matching `end`
-/// marker after it, if any. `None` when there is no begin marker.
+/// marker after it, if any. `None` when there is no begin marker. The marker text must match
+/// what `addons/main/functions/fn_exec.sqf` writes with `diag_log`.
 fn exec_slice(lines: &[&str], exec: &str) -> Option<(usize, Option<usize>)> {
     let begin = format!("[GLMCP] exec {exec} begin");
     let end = format!("[GLMCP] exec {exec} end");
