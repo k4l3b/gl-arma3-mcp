@@ -30,8 +30,8 @@ GLMCP_ehId = addMissionEventHandler ["ExtensionCallback", {
     };
 }];
 
-// Script errors (ADR-0007): record them per Exec, and fail the Execs they aborted.
-// Without the EH (older Arma) Execs behave as before: "nil" on a syntax error, timeout on an abort.
+// Script errors (ADR-0007): record them per Exec, and fail the Execs that stopped without a result.
+// Without the EH (older Arma) a syntax error comes back as "nil", and an abort fails with no error text.
 GLMCP_errorEhId = addMissionEventHandler ["ScriptError", {
     if (_thisEventHandler != (missionNamespace getVariable ["GLMCP_errorEhId", -1])) exitWith {
         removeMissionEventHandler [_thisEvent, _thisEventHandler];
@@ -40,14 +40,13 @@ GLMCP_errorEhId = addMissionEventHandler ["ScriptError", {
 }];
 if (GLMCP_errorEhId == -1) then {
     diag_log "[GLMCP] ScriptError EH unavailable: Script errors will not be reported";
-} else {
-    GLMCP_frameEhId = addMissionEventHandler ["EachFrame", {
-        if (_thisEventHandler != (missionNamespace getVariable ["GLMCP_frameEhId", -1])) exitWith {
-            removeMissionEventHandler [_thisEvent, _thisEventHandler];
-        };
-        call GLMCP_fnc_checkAborted;
-    }];
 };
+GLMCP_frameEhId = addMissionEventHandler ["EachFrame", {
+    if (_thisEventHandler != (missionNamespace getVariable ["GLMCP_frameEhId", -1])) exitWith {
+        removeMissionEventHandler [_thisEvent, _thisEventHandler];
+    };
+    call GLMCP_fnc_checkAborted;
+}];
 
 private _ready = "glmcp" callExtension ["ready", _context];
 diag_log format ["[GLMCP] ready -> %1", _ready];
