@@ -125,9 +125,11 @@ struct SendFailure {
 impl SendFailure {
     /// Whether `req` can be sent again on a new Session. Only a lost Session is retried, never a
     /// timeout or a bad reply. `info` and `read_rpt` are read-only. An Exec is retried only when
-    /// its line was not fully written: every request is one `\n`-terminated line, so the game
-    /// never received it and ran nothing. Once written, the game may have run the code, and
-    /// sending it again could run it twice.
+    /// its line was not fully written. Every request is one `\n`-terminated line, so a cut-off
+    /// line fails to decode and runs nothing; the one exception, a line cut exactly before its
+    /// `\n` and then closed cleanly (the Extension reads a final unterminated line at EOF), needs
+    /// a failed write on a Session that did not reset, which is practically impossible. Once
+    /// written, the game may have run the code, and sending it again could run it twice.
     fn retry_safe(&self, req: &Request) -> bool {
         matches!(self.error, ClientError::NotConnected(_))
             && (!self.written || !matches!(req, Request::Exec { .. }))
