@@ -1,13 +1,67 @@
 # Script errors that do not abort the Exec are invisible
 
-Status: needs-triage
+Status: ready-for-agent
 
 Some Script errors are logged by the engine while the script carries on: `[1, 2] select 5` fires the `ScriptError` EH and the RPT, yet the Exec finishes and comes back `ok=true` with a result that may be wrong (spike e8 in 14). 14 deliberately does not fail the Exec for these. Decide whether to surface them, e.g. as warnings next to the result.
 
+## Agreed design (2026-11-19, grilling session)
+
+- **Survived errors are reported** with the result. The Exec stays `ok=true` (the tool call is a success) and the result string is unchanged (ADR-0005). The errors go in the tool output's trailer, under a `script errors (N):` block before `exec:`/`duration:`:
+  ```
+  [1,2,nil]
+
+  script errors (2):
+  Script error at line 3: <engine message>
+    _a select 5
+       ^
+  Script error at line 7: <engine message> ×12
+    ...
+  see read_rpt exec e42
+
+  exec: e42
+  duration: 4 ms
+  ```
+- **An aborted Exec shows the last error**, not the first: the EH runs synchronously and nothing runs after an abort, so the last recorded error is the one that stopped the Exec. This fixes 14's "first error only" bug. Known gap: if the aborting error does not fire the EH (e8/e21), an earlier survived error is shown as the cause (as today).
+- **Aborted layout**: the error that stopped it first (same text as today), then the survived ones, then a single pointer:
+  ```
+  Script error at line 9: <engine message>
+    1 + "a"
+        ^
+  survived before it (1):
+  Script error at line 3: <engine message> ×12
+    _a select 5
+       ^
+  see read_rpt exec e42
+  ```
+- **Cap**: at most 10 entries per Exec plus the total count (`… and 340 more`). On an abort the last error is always kept on top of the cap.
+- **Merging**: repeats of the same error (same line, position and message) are one entry with a count (`×340`); they use one slot of the cap and still add to the total.
+- **Format**: each entry uses the same block as the failure message (`Script error at line N: <message>`, source line, caret), built by the same code as `GLMCP_fnc_sendError`; one `see read_rpt exec eN` at the end, not per entry.
+- **Syntax errors**: the EH fires twice for one syntax error (e1/e17); the duplicate is still dropped, so the failure never shows `×2`.
+- **Scope**: errors recorded under the Exec by the existing stack rule (ADR-0007), including EHs that run synchronously inside a `call` Exec (e.g. `HandleDamage` from `setDamage`). Errors in scripts the Exec `spawn`s stay out.
+- **Timeout or cancel**: survived errors are dropped; the timeout message keeps its `read_rpt` hint.
+- **Transport**:
+  - The Addon sends each formatted entry with a new Extension command `script_error` (one `callExtension` per entry) before `result`. Each entry fits one argument because the source line is already cut to a 160-character window.
+  - The Extension collects them per internal Exec id (two Sessions may reuse Exec ids).
+  - `Response::Exec` gets `script_errors: Vec<String>` with `#[serde(default)]`, so a mismatched Extension and MCP server still work (06).
+- **Docs**:
+  - `execute_sqf` description: survived errors now come with the result; the `read_rpt` hint stays for errors the EH misses.
+  - GLOSSARY "Script error": "errors the code survives leave the result as it is" becomes "errors the code survives are reported with the result". No new term.
+  - ADR-0007: update note (survived errors are reported; the last error is shown on abort; the "not reported" consequence no longer holds). ADR-0005: reword its update note.
+  - CHANGELOG.
+  - Write the glossary and ADR changes with the implementation, not before.
+- **Checks**:
+  - `check.ps1`: protocol round trip of `script_errors`, the `serde(default)` case, the Extension collecting errors per internal Exec id.
+  - `build.ps1` (HEMTT linter).
+  - Eden check run by Claude over the live MCP link (the user relaunches Arma after each build):
+    - one survived error
+    - a loop that hits the cap and gets merged
+    - a survived error, then an abort
+    - `HandleDamage` from `setDamage` (also answers whether an error inside such an EH can stop the calling Exec)
+    - accents before the caret
+    - `spawn` Mode
+
 ## Notes
 
-- Related: 14 (Script errors fail the Exec), ADR-0005 (results are the `str` of the return value; appending text would break it, so warnings likely need a protocol field), ADR-0007.
-- The EH does not fire for every engine error: an undefined variable in `+` did not fire it (e8), and a second out-of-range `select` after a compile error in the same Exec did not either (e21).
-- 14 reports only the **first** Script error of an Exec. If an Exec survives one error and then aborts on a later one, the survived error is reported, not the one that stopped it. Whatever 22 decides should also fix this, e.g. by reporting the last error, or all of them.
-- An EH that runs **synchronously** during a `call` Exec (e.g. `HandleDamage` from `setDamage`) has `fn_exec`'s frame in its stack, so its errors are recorded under the Exec. Not verified: whether such an error can also stop the calling Exec.
-- Until then the `execute_sqf` description tells Claude to check `read_rpt` with `exec` when a result looks wrong.
+- Related: 14 (Script errors fail the Exec), 06 (version compatibility), ADR-0005, ADR-0007.
+- The EH does not fire for every engine error: an undefined variable in `+` did not fire it (e8), and a second out-of-range `select` after a compile error in the same Exec did not either (e21). Those stay visible only through `read_rpt`.
+- Today `fn_onScriptError` keeps only the first error (`_id in GLMCP_errors` exits early); that is where the change starts.

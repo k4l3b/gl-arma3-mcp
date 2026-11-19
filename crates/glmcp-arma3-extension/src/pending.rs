@@ -10,7 +10,8 @@ use crate::chunks::ChunkAssembler;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Ok(String),
+    /// The result, and the Script errors the Exec survived (one formatted entry each).
+    Ok { result: String, script_errors: Vec<String> },
     /// The game reported an error.
     Err(String),
     /// The bridge gave up on the Exec (e.g. "context changed").
@@ -21,6 +22,8 @@ struct Entry {
     tx: oneshot::Sender<Outcome>,
     /// Created on the first result chunk: (total, assembler).
     assembly: Option<(u32, ChunkAssembler)>,
+    /// Survived Script errors, sent by the Addon before the result.
+    script_errors: Vec<String>,
 }
 
 /// Executions keyed by an internal id (`"e<n>"`), independent of client-chosen ids.
@@ -34,8 +37,19 @@ impl Pending {
     pub fn register(&self) -> (String, oneshot::Receiver<Outcome>) {
         let id = format!("e{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.map.lock().unwrap().insert(id.clone(), Entry { tx, assembly: None });
+        self.map
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Entry { tx, assembly: None, script_errors: Vec::new() });
         (id, rx)
+    }
+
+    /// Stores one Script error the Exec survived; it is delivered with the result.
+    pub fn push_script_error(&self, id: &str, text: String) -> Result<(), String> {
+        let mut map = self.map.lock().unwrap();
+        let entry = map.get_mut(id).ok_or_else(|| format!("unknown execution id {id}"))?;
+        entry.script_errors.push(text);
+        Ok(())
     }
 
     /// Stores one result chunk; completes the execution when all chunks arrived.
@@ -58,7 +72,12 @@ impl Pending {
             return Ok(());
         };
         let entry = map.remove(id).expect("entry exists");
-        let outcome = if ok { Outcome::Ok(full) } else { Outcome::Err(full) };
+        // An aborted Exec carries its survived errors inside its error text.
+        let outcome = if ok {
+            Outcome::Ok { result: full, script_errors: entry.script_errors }
+        } else {
+            Outcome::Err(full)
+        };
         // The receiver may have timed out already; that is fine.
         let _ = entry.tx.send(outcome);
         Ok(())
@@ -96,8 +115,34 @@ mod tests {
         p.push_chunk(&id, true, 1, 2, "b".into()).unwrap();
         assert!(rx.try_recv().is_err());
         p.push_chunk(&id, true, 0, 2, "a".into()).unwrap();
-        assert_eq!(rx.try_recv().unwrap(), Outcome::Ok("ab".into()));
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Outcome::Ok { result: "ab".into(), script_errors: vec![] }
+        );
         assert!(!p.remove(&id), "completed entries are removed");
+    }
+
+    #[test]
+    fn script_errors_arrive_with_the_result_in_order() {
+        let p = Pending::default();
+        let (id, mut rx) = p.register();
+        p.push_script_error(&id, "first".into()).unwrap();
+        p.push_script_error(&id, "second".into()).unwrap();
+        assert!(rx.try_recv().is_err(), "a Script error alone does not complete the Exec");
+        p.push_chunk(&id, true, 0, 1, "nil".into()).unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Outcome::Ok {
+                result: "nil".into(),
+                script_errors: vec!["first".into(), "second".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn script_error_for_unknown_id_is_error() {
+        let p = Pending::default();
+        assert!(p.push_script_error("e9", "x".into()).is_err());
     }
 
     #[test]

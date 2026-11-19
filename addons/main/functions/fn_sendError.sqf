@@ -1,56 +1,44 @@
 /*
  * GLMCP_fnc_sendError
- * Fails an Exec with ok=false and its first Script error (see ADR-0007):
+ * Fails an Exec with ok=false (see ADR-0007). The error shown first is the last one recorded: nothing
+ * runs after an abort, so it is the one that stopped the Exec. The errors it survived before follow:
  *
- *   Script error at line 2: <engine message>
+ *   Script error at line 9: <engine message>
  *     1 + "a"
  *         ^
+ *   survived before it:
+ *   Script error at line 3: <engine message> x12
+ *     _a select 5
+ *        ^
  *   see read_rpt exec e18
  *
- * Built only from the EH's structured params; the engine message is localized and passed through as is.
+ * A syntax error fails the Exec before it runs: nothing was survived, and the EH's second firing for
+ * the same error is not listed.
  *
- * Arguments: [id, [errorText, sourceFile, lineNumber, errorPos, content]]
+ * Arguments: [id, record from GLMCP_fnc_onScriptError, isSyntaxError]
  */
-params ["_id", "_error"];
-_error params ["_text", "_file", "_line", "_pos", "_content"];
+params ["_id", "_record", "_isSyntax"];
+_record params ["_entries", "_more", "_last"];
 
-// The line holding the error position, by characters (toArray) so accents never split.
-// `for` (unlike `while`) has no 10000 iteration cap in unscheduled code.
-private _chars = toArray _content;
-private _n = count _chars;
-// errorPos is a UTF-8 byte offset: turn it into a character index.
-private _bytes = 0;
-private _charPos = _n;
-for "_i" from 0 to (_n - 1) do {
-    if (_bytes >= _pos) exitWith { _charPos = _i; };
-    private _c = _chars select _i;
-    _bytes = _bytes + ([[[4, 3] select (_c < 65536), 2] select (_c < 2048), 1] select (_c < 128));
-};
-_pos = _charPos max 0;
-private _start = 0;
-for "_i" from (_pos - 1) to 0 step -1 do {
-    if ((_chars select _i) == 10) exitWith { _start = _i + 1; };
-};
-private _end = _n;
-for "_i" from _pos to (_n - 1) do {
-    if ((_chars select _i) in [10, 13]) exitWith { _end = _i; };
-};
-
-// Long lines: a window of 160 characters around the error position.
-private _from = _start;
-private _to = _end;
-if (_to - _from > 160) then {
-    _from = (_pos - 80) max _start;
-    _to = (_from + 160) min _end;
-};
-// The caret keeps the line's tabs so it lines up under the error position.
-private _pad = (_chars select [_from, _pos - _from]) apply { [32, 9] select (_x == 9) };
-
-private _where = if (_file == "") then { format ["at line %1", _line] } else { format ["in %1 at line %2", _file, _line] };
 private _lf = toString [10];
-private _msg = "Script error " + _where + ": " + _text + _lf
-    + "  " + toString (_chars select [_from, _to - _from]) + _lf
-    + "  " + toString _pad + "^" + _lf
-    + "see read_rpt exec " + _id;
+private _msg = [_last] call GLMCP_fnc_formatError;
 
-[_id, false, _msg] call GLMCP_fnc_sendResult;
+if (!_isSyntax) then {
+    // Take the aborting firing out of the survived ones: it was merged into an entry or, past the
+    // cap, counted in `more`.
+    private _key = [_last select 2, _last select 3, _last select 0, _last select 1];
+    private _i = _entries findIf { (_x select 0) isEqualTo _key };
+    if (_i >= 0) then {
+        private _entry = _entries select _i;
+        if ((_entry select 2) > 1) then { _entry set [2, (_entry select 2) - 1]; } else { _entries deleteAt _i; };
+    } else {
+        _more = (_more - 1) max 0;
+    };
+    if (count _entries > 0 || {_more > 0}) then {
+        _msg = _msg + _lf + "survived before it:";
+        { _msg = _msg + _lf + ([_x select 1, _x select 2] call GLMCP_fnc_formatError); } forEach _entries;
+        if (_more > 0) then { _msg = _msg + _lf + format ["... and %1 more", _more]; };
+    };
+};
+
+[_id, false, _msg + _lf + "see read_rpt exec " + _id] call GLMCP_fnc_sendResult;
