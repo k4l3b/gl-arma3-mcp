@@ -1,6 +1,6 @@
 # Script errors that do not abort the Exec are invisible
 
-Status: ready-for-agent
+Status: done
 
 Some Script errors are logged by the engine while the script carries on: `[1, 2] select 5` fires the `ScriptError` EH and the RPT, yet the Exec finishes and comes back `ok=true` with a result that may be wrong (spike e8 in 14). 14 deliberately does not fail the Exec for these. Decide whether to surface them, e.g. as warnings next to the result.
 
@@ -137,3 +137,21 @@ Results:
   - In-game probe of the new body: 4 entries over 100 KB in 2 ms.
   - Also fixed: the caret was one column late after a character past U+FFFF, because `toArray` gives it as a surrogate pair (beta 14 had the same flaw).
 - **Pending**: relaunch Arma on `a37157d`, then rerun the large payload and the accents/abort case with the real build.
+
+### 2026-11-19 (Eden check, second pass: passed)
+
+Setup: Arma relaunched on `12f5123`, with the live MCP server refreshed by `live-mcp.ps1`. Everything went through `execute_sqf` end to end.
+
+Found on the build of `a37157d`:
+- The large-payload fix holds: 10 errors at the end of 100 KB take 6–20 ms (was 2.16 s); 150 KB of non-ASCII code takes 9 ms, with the caret correct after `𝄞`.
+- The "last error stopped it" rule was wrong. The engine reports a scope's error when the scope ends, and only its first error. An abort in a scope that already holds an error is never reported (e1: `select 5` then `1 + "a"` named the `select`).
+- That led to the amended design (Q12–Q14, `12f5123`).
+
+On `12f5123`, all pass:
+- **Top-level `select 5`, then `1 + "a"`**: `Script error, the code stopped:` with the one error the engine reported. No false cause.
+- **Errors in inner scopes, then a nested abort**: all three listed in source order (lines 1, 2, 3).
+- **Survived errors**: the `ok` block lists line 2 before line 3 (`×3`), although the engine reported line 3 first.
+- **Syntax error**: one error, caret correct, no `×2`.
+- **`spawn` Mode, 12 distinct errors**: 10 entries in source order (by line, then position), then `... and 2 more`.
+
+Every check has passed. `HandleDamage` in a preview was not run: object EH errors cannot be attributed (Q14, documented in ADR-0007).
