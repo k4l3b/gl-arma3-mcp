@@ -7,3 +7,4 @@ The listener starts once per process and never stops; the DLL stays loaded for t
 ## Notes
 
 - Keep in mind only; not required for beta unless triage says so.
+- If config reload lands, a Token change must close every open Session. A Session is authenticated only once, at `hello`, so without this a revoked Token would keep working until the connection drops (see issue 02).
