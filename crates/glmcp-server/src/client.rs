@@ -1,5 +1,6 @@
 //! Game connection over the GravisLudum Arma 3 MCP Server TCP protocol.
 
+use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -7,6 +8,7 @@ use glmcp_protocol::log::Log;
 use glmcp_protocol::{
     ExecMode, GameInfo, PROTOCOL_VERSION, Request, Response, decode_line, encode_line,
 };
+use socket2::SockRef;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -89,6 +91,55 @@ impl From<Failure> for ClientError {
 struct Conn {
     lines: Lines<BufReader<OwnedReadHalf>>,
     writer: OwnedWriteHalf,
+}
+
+impl Conn {
+    /// Why this idle Session can no longer carry a request, if it can't. The protocol is
+    /// strictly request/reply, so between requests there is nothing to read: EOF or an error
+    /// means the game closed it (typically a restart: the Session belongs to an earlier Instance
+    /// run), and stray bytes mean it is out of sync.
+    fn stale(&mut self) -> Option<String> {
+        if !self.lines.get_ref().buffer().is_empty() {
+            return Some("unexpected data from game".into());
+        }
+        // A real non-blocking peek, not tokio's cached readiness, which may not have seen the
+        // close yet.
+        let socket = SockRef::from(self.lines.get_ref().get_ref().as_ref());
+        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+        match socket.peek(&mut byte) {
+            Ok(0) => Some("connection closed by game".into()),
+            Ok(_) => Some("unexpected data from game".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => None,
+            Err(e) => Some(e.to_string()),
+        }
+    }
+}
+
+/// A request that failed on an open Session.
+struct SendFailure {
+    error: ClientError,
+    /// The whole request line reached the socket.
+    written: bool,
+}
+
+impl SendFailure {
+    /// Whether `req` can be sent again on a new Session. Only a lost Session is retried, never a
+    /// timeout or a bad reply. `info` and `read_rpt` are read-only. An Exec is retried only when
+    /// its line was not fully written: every request is one `\n`-terminated line, so the game
+    /// never received it and ran nothing. Once written, the game may have run the code, and
+    /// sending it again could run it twice.
+    fn retry_safe(&self, req: &Request) -> bool {
+        matches!(self.error, ClientError::NotConnected(_))
+            && (!self.written || !matches!(req, Request::Exec { .. }))
+    }
+}
+
+async fn send(conn: &mut Conn, req: &Request, wait: Duration) -> Result<Response, SendFailure> {
+    conn.writer.write_all(encode_line(req).as_bytes()).await.map_err(|e| SendFailure {
+        error: ClientError::NotConnected(e.to_string()),
+        written: false,
+    })?;
+    read_response(&mut conn.lines, wait).await.map_err(|error| SendFailure { error, written: true })
 }
 
 /// Lazily connected client for one game instance; one request at a time.
@@ -206,40 +257,54 @@ impl GameClient {
 
     async fn request(&self, req: &Request, wait: Duration) -> Result<Response, Failure> {
         let mut guard = self.conn.lock().await;
-        if guard.is_none() {
-            match self.connect().await {
-                Ok(conn) => {
-                    self.event(|| {
-                        format!("session opened ({}, protocol {PROTOCOL_VERSION})", self.spec.addr)
-                    });
-                    *guard = Some(conn);
+        let mut reused = self.open_session(&mut guard).await?;
+        loop {
+            let conn = guard.as_mut().expect("open_session leaves a Session");
+            let failed = match send(conn, req, wait).await {
+                Ok(Response::Error { message, .. }) => {
+                    return Err(Failure::Request(ClientError::Remote(message)));
                 }
-                Err(e) => {
-                    // `e` never contains the Token: it is only ever sent, not echoed.
-                    self.event(|| format!("session failed: {e}"));
-                    return Err(Failure::NoSession(e));
+                Ok(resp) => return Ok(resp),
+                Err(failed) => failed,
+            };
+            // Drop the Session: it is broken or out of sync.
+            self.event(|| format!("session closed: {}", failed.error));
+            *guard = None;
+            // A reused Session can die between the staleness check and the send (the game
+            // restarting at that moment), so a request that failed on one gets one more try on a
+            // new Session, when sending it again is safe.
+            if !(reused && failed.retry_safe(req)) {
+                return Err(Failure::Request(failed.error));
+            }
+            self.event(|| "retrying on a new session".into());
+            reused = self.open_session(&mut guard).await?;
+        }
+    }
+
+    /// Makes sure `slot` holds a usable Session: keeps the current one unless it is stale,
+    /// otherwise opens a new one. Returns whether the Session was reused.
+    async fn open_session(&self, slot: &mut Option<Conn>) -> Result<bool, Failure> {
+        if let Some(conn) = slot {
+            match conn.stale() {
+                None => return Ok(true),
+                Some(why) => {
+                    self.event(|| format!("session closed: stale (game restarted?): {why}"));
+                    *slot = None;
                 }
             }
         }
-        let conn = guard.as_mut().expect("connected above");
-        let outcome = async {
-            conn.writer
-                .write_all(encode_line(req).as_bytes())
-                .await
-                .map_err(|e| ClientError::NotConnected(e.to_string()))?;
-            read_response(&mut conn.lines, wait).await
-        }
-        .await;
-        match outcome {
-            Ok(Response::Error { message, .. }) => {
-                Err(Failure::Request(ClientError::Remote(message)))
+        match self.connect().await {
+            Ok(conn) => {
+                self.event(|| {
+                    format!("session opened ({}, protocol {PROTOCOL_VERSION})", self.spec.addr)
+                });
+                *slot = Some(conn);
+                Ok(false)
             }
-            Ok(resp) => Ok(resp),
             Err(e) => {
-                // Drop the connection: it is broken or out of sync.
-                self.event(|| format!("session closed: {e}"));
-                *guard = None;
-                Err(Failure::Request(e))
+                // `e` never contains the Token: it is only ever sent, not echoed.
+                self.event(|| format!("session failed: {e}"));
+                Err(Failure::NoSession(e))
             }
         }
     }

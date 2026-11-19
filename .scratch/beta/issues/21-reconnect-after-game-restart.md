@@ -21,9 +21,9 @@ On Windows, a write to a dead socket usually succeeds (it only fills the kernel 
 
 ## Acceptance
 
-- [ ] `reconnects_after_restart` (`crates/glmcp-server/tests/mock_game.rs`) asserts that the **first** call after a restart succeeds, for `info`, `read_rpt` and `exec`.
-- [ ] New test: the mock game reads an `exec` line, then drops the socket without replying. The call fails, and the mock received the `exec` exactly once.
-- [ ] `CHANGELOG.md` under `## Unreleased`: "The first call after restarting Arma 3 no longer fails with a reset connection."
+- [x] `first_call_after_restart_succeeds` (`crates/glmcp-server/tests/mock_game.rs`) asserts that the **first** call after a restart succeeds, for `info`, `read_rpt` and `exec`; `reconnects_after_restart` is kept for a call made while the game is down.
+- [x] New test (`exec_is_not_retried_once_it_was_sent`, plus `info_is_retried_on_a_new_session` for the read-only backstop): the mock game reads an `exec` line, then drops the socket without replying. The call fails, and the mock received the `exec` exactly once.
+- [x] `CHANGELOG.md` under `## Unreleased`: "The first call after restarting Arma 3 no longer fails with a reset connection."
 - [ ] `.\check.ps1` passes.
 - [ ] Live check: restart Arma 3 with the MCP server running, then the first `get_game_info` succeeds. No other Eden check is needed (MCP server only; the Addon and Extension are untouched).
 
