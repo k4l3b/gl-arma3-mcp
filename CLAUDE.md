@@ -19,6 +19,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - `docs/scope.md`: goals, non-goals and anti-goals. Read before proposing a new feature.
 - `README.md`: build, install, `glmcp.toml` keys, registering in Claude Code.
 - `docs/releasing.md`: branches, versions, Release candidates and final Releases. Read before branching, merging or tagging.
+- `docs/live-eden-checks.md`: Claude driving a running Arma 3 through the `arma3` MCP tools. Read before an Eden check or an engine spike.
 - `CHANGELOG.md`: add a line under `## Unreleased` for every change a user can see.
 
 ## Rules
@@ -42,4 +43,4 @@ These hold across the codebase; changing one needs an ADR.
 
 - `.\check.ps1` must pass (fmt, clippy, tests); the pre-commit hook in `.githooks/` runs it.
 - `.\build.ps1` must produce `.hemttout\build\` with `addons\glmcp_main.pbo` and `glmcp_x64.dll` (the HEMTT SQF linter must pass too).
-- Anything touching the Addon or the Extension's game side also needs a manual check in Eden (the user runs it).
+- Anything touching the Addon or the Extension's game side also needs a manual check in Eden: the user runs it, or Claude runs it over the live link (`docs/live-eden-checks.md`).
