@@ -1,9 +1,32 @@
 # SQF sent with comments fails
 
-Status: needs-triage
+Status: ready-for-agent
 
 In testing, Claude sent SQF containing comments and the game reported an error. Something should prevent comments from reaching the game (or make them harmless).
 
-## Notes
+## Findings (live, Eden, Arma 2.22, 2026-11-19)
 
-- `compile` does not accept `//` / `/* */` comments in all cases (preprocessor-only syntax). Confirm the exact failure before choosing between stripping in the MCP server, preprocessing in the Addon, or tool-description guidance.
+- `compile` rejects **every** comment outside a string, `//` or `/* */`, wherever it is (first line, end of the last line with no newline, a block comment on its own line): `Número no válido en la expresión` with the caret at the comment (e3, e5, e7).
+- Comment-like text inside a string is fine: `"http://x.com /* not a comment */"` comes back intact (e4).
+- `#define` fails the same way (e6).
+- The engine cannot preprocess a string: `supportInfo` lists only `preprocessFile` / `preprocessFileLineNumbers` (file paths) and `compileScript` (e9). Fixing it in the Addon would take an SQF tokenizer.
+- `errorPos` from the ScriptError EH is a UTF-8 byte offset into the compiled source; `GLMCP_fnc_formatError` draws the caret against that source by characters (e10/e11).
+- SQF has no `//` or `/*` operator, so outside a string these characters can only start a comment.
+
+## Agreed design
+
+- **Where**: the MCP server removes comments from `execute_sqf`'s `code` before building the Exec. The Extension and Addon are unchanged.
+- **How**: each comment character (not byte) becomes one space; `\n` and `\r` inside a comment are kept. Script error lines and carets then match the code Claude wrote. The source line in an error (and the RPT) shows blank space where the comment was.
+- **Strings**: the scanner skips `"..."` (with `""` as an escaped quote) and `'...'` (with `''`). An unclosed string leaves everything from its opening quote on untouched; the engine reports it.
+- **Unclosed `/*`**: the tool fails with `unclosed /* comment at line N` and no Exec is sent. Blanking to the end would silently run partial code (Eden saves changes with the mission).
+- **Preprocessor directives** (`#define`, `#include`, `#ifdef`, …): stay unsupported; no mini-preprocessor.
+- **No ADR**: the "SQF survives the round trip intact" rule is about transport; removing comments is a deliberate change made before transport. A doc comment on the function covers it.
+- **`execute_sqf` description**, one line added to Notes:
+  > Prefer code without comments: they add nothing to an Exec and cost tokens. If present, `//` and `/* */` are blanked before compiling, so error lines and positions still match. Preprocessor directives (`#define`, `#include`, …) are not supported.
+- **CHANGELOG** line under `## Unreleased`.
+
+## Checks
+
+- Unit tests for the stripper: line comment, block comment (multi-line), comment at end without newline, comment-like text inside `"..."` and `'...'` including `""` and `''`, `ñ` inside a comment (output keeps one space per character), CRLF, unclosed `/*` (error with its line), unclosed string (rest untouched).
+- `.\check.ps1` passes.
+- Live check over the link after restarting the MCP server (no Arma relaunch: the Addon does not change): re-run e3, e5 and e7, plus a Script error placed after a comment on the same line and after a multi-line block comment, to confirm the line and caret line up. The tool description may stay cached until a new session.

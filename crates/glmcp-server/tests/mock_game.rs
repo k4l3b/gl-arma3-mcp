@@ -400,6 +400,31 @@ mod tools {
     }
 
     #[tokio::test]
+    async fn execute_sqf_tool_sends_code_with_comments_blanked() {
+        let game = MockGame::start(0, None, Arc::new(|code| (true, code.to_string()))).await;
+        let r = server(game.port).execute_sqf(params("1 // a\n\"// b\"", None)).await.unwrap();
+        assert_ne!(r.is_error, Some(true));
+        assert!(text(&r).starts_with("1     \n\"// b\"\n\nexec:"), "{}", text(&r));
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_fails_an_unclosed_comment_without_an_exec() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counter = sent.clone();
+        let handler: Handler = Arc::new(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            (true, "1".to_string())
+        });
+        let game = MockGame::start(0, None, handler).await;
+        let r = server(game.port).execute_sqf(params("1;\n/* a\n2", None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(text(&r), "unclosed /* comment at line 2");
+        assert_eq!(sent.load(Ordering::SeqCst), 0);
+        game.stop().await;
+    }
+
+    #[tokio::test]
     async fn execute_sqf_tool_shows_exec_id_on_error() {
         let game =
             MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
