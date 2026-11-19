@@ -45,6 +45,10 @@ _Avoid_: client connection, link
 What the Extension knows about the Instance's current state: mission, world, whether it is in Eden, server/dedicated flags.
 _Avoid_: info, state
 
+**RPT**:
+The report file Arma 3 writes for each Instance run (script errors, `diag_log` output, engine messages).
+_Avoid_: log, log file (that is the Extension's own file), console
+
 ## Execution
 
 **Exec**:
@@ -53,6 +57,10 @@ _Avoid_: command, job, request (alone)
 
 **Mode**:
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
+
+**Exec marker**:
+A pair of RPT lines the Addon writes just before and just after an Exec runs, carrying its id, so the RPT lines an Exec produced can be found.
+_Avoid_: tag, mark, delimiter
 
 **Chunk**:
 One piece of an Exec's code or result, sized to fit Arma's extension buffers.
