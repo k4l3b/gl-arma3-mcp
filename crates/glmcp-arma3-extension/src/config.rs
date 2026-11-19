@@ -16,6 +16,9 @@ pub struct Config {
     /// Where the log file goes, as written in the file (see `resolved_log_dir`).
     /// `None` = no logging at all.
     pub log_dir: Option<PathBuf>,
+    /// The folder holding the RPT, as written in the file (see `resolved_rpt_dir`).
+    /// `None` = found from `-profiles=` or `%LOCALAPPDATA%`.
+    pub rpt_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +46,7 @@ struct RawConfig {
     server_port: Option<u16>,
     token: Option<String>,
     log_dir: Option<PathBuf>,
+    rpt_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -55,6 +59,7 @@ impl Config {
             server_port: raw.server_port.unwrap_or(9501),
             token: raw.token.filter(|t| !t.is_empty()),
             log_dir: raw.log_dir.filter(|d| !d.as_os_str().is_empty()),
+            rpt_dir: raw.rpt_dir.filter(|d| !d.as_os_str().is_empty()),
         };
         if !config.bind.is_loopback() && config.token.is_none() {
             return Err(ConfigError::TokenRequired { bind: config.bind });
@@ -64,9 +69,12 @@ impl Config {
 
     /// `log_dir` with a relative path resolved against the folder of `config_path`.
     pub fn resolved_log_dir(&self, config_path: &Path) -> Option<PathBuf> {
-        let dir = self.log_dir.as_ref()?;
-        // `join` keeps an absolute `dir` as is.
-        Some(config_path.parent().map_or_else(|| dir.clone(), |p| p.join(dir)))
+        resolve(self.log_dir.as_ref()?, config_path)
+    }
+
+    /// `rpt_dir` with a relative path resolved against the folder of `config_path`.
+    pub fn resolved_rpt_dir(&self, config_path: &Path) -> Option<PathBuf> {
+        resolve(self.rpt_dir.as_ref()?, config_path)
     }
 
     pub fn port_for(&self, is_dedicated: bool) -> u16 {
@@ -76,6 +84,11 @@ impl Config {
     pub fn socket_addr(&self, is_dedicated: bool) -> SocketAddr {
         SocketAddr::new(self.bind, self.port_for(is_dedicated))
     }
+}
+
+/// `dir` resolved against the folder of `config_path`; `join` keeps an absolute `dir` as is.
+fn resolve(dir: &Path, config_path: &Path) -> Option<PathBuf> {
+    Some(config_path.parent().map_or_else(|| dir.to_path_buf(), |p| p.join(dir)))
 }
 
 /// Looks for the config next to the DLL first, then in the game's working directory.
@@ -142,6 +155,20 @@ mod tests {
         assert_eq!(c.log_dir, Some(PathBuf::from("logs")));
         let c = Config::from_toml(r"log_dir = 'E:\Games\Arma 3\logs'").unwrap();
         assert_eq!(c.log_dir, Some(PathBuf::from(r"E:\Games\Arma 3\logs")));
+    }
+
+    #[test]
+    fn rpt_dir_is_optional_and_resolved_against_the_config_folder() {
+        let config_path = Path::new(r"E:\Games\Arma 3\@glmcp\glmcp.toml");
+        let c = Config::from_toml("").unwrap();
+        assert_eq!(c.resolved_rpt_dir(config_path), None);
+        let c = Config::from_toml(r"rpt_dir = '..\profiles'").unwrap();
+        assert_eq!(
+            c.resolved_rpt_dir(config_path),
+            Some(PathBuf::from(r"E:\Games\Arma 3\@glmcp\..\profiles"))
+        );
+        let c = Config::from_toml(r"rpt_dir = 'D:\Server\profiles'").unwrap();
+        assert_eq!(c.resolved_rpt_dir(config_path), Some(PathBuf::from(r"D:\Server\profiles")));
     }
 
     #[test]

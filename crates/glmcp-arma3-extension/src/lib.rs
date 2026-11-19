@@ -125,7 +125,8 @@ fn ready(
         }
     };
     log.event(|| format!("game context: {}", describe_context(&info)));
-    let shared = Arc::new(Shared::new(config.token.clone(), log, ProcessFacts::current()));
+    let facts = ProcessFacts { rpt_dir: config.resolved_rpt_dir(&path), ..ProcessFacts::current() };
+    let shared = Arc::new(Shared::new(config.token.clone(), log, facts));
     *shared.info.write().unwrap() = Some(info);
     let addr = config.socket_addr(is_dedicated);
     match start_listener(addr, shared.clone(), Arc::new(ArmaLink(ctx))) {
