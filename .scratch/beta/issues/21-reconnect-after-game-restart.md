@@ -25,6 +25,20 @@ On Windows, a write to a dead socket usually succeeds (it only fills the kernel 
 - [x] New test (`exec_is_not_retried_once_it_was_sent`, plus `info_is_retried_on_a_new_session` for the read-only backstop): the mock game reads an `exec` line, then drops the socket without replying. The call fails, and the mock received the `exec` exactly once.
 - [x] `CHANGELOG.md` under `## Unreleased`: "The first call after restarting Arma 3 no longer fails with a reset connection."
 - [x] `.\check.ps1` passes.
-- [ ] Live check: restart Arma 3 with the MCP server running, then the first `get_game_info` succeeds. No other Eden check is needed (MCP server only; the Addon and Extension are untouched).
+- [x] Live check: restart Arma 3 with the MCP server running, then the first `get_game_info` succeeds. No other Eden check is needed (MCP server only; the Addon and Extension are untouched).
 
 No ADR: the change is easy to reverse and no CLAUDE.md rule changes.
+
+## Comments
+
+### 2026-11-19: live check (Arma 3 2.22.154089, Eden, VR, Game client)
+
+MCP server rebuilt from `82834aa` via `live-mcp.ps1`. `get_game_info` opened a Session; the user then quit and relaunched Arma 3 into Eden; the first `get_game_info` after the relaunch succeeded. MCP server log:
+
+```
+16:15:08.997 instance local: session opened (127.0.0.1:9500, protocol 2)
+16:16:01.395 instance local: session closed: stale (game restarted?): ... (os error 10054)
+16:16:01.395 instance local: session opened (127.0.0.1:9500, protocol 2)
+```
+
+The pre-send check caught the stale Session (the same 10054 as the original report); the retry backstop did not fire. Unverified live: the backstop itself (covered by mock tests only) and a Dedicated server restart.
