@@ -94,7 +94,7 @@ pub struct Filters {
 }
 
 /// Finds this process's RPT and returns its selected tail. `Err` is the message for the
-/// client.
+/// MCP server.
 pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, String> {
     let folder = rpt_folder(facts)?;
     let path = find_rpt(&folder, facts)?;
@@ -151,8 +151,12 @@ fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<St
     let mut notes = Vec::new();
     if let Some(exec) = filters.exec.as_deref() {
         let (from, to) = exec_slice(&lines, exec).ok_or_else(|| {
-            let place = if tail.whole_file { "this RPT" } else { "the last 8 MB of the RPT" };
-            format!("Exec {exec} not found in {place}")
+            if tail.whole_file {
+                format!("Exec {exec} not found in this RPT")
+            } else {
+                let mb = SCAN_WINDOW / (1024 * 1024);
+                format!("Exec {exec} not found in the last {mb} MB of the RPT")
+            }
         })?;
         if to.is_none() {
             notes.push(NO_END_MARKER.to_string());
@@ -251,7 +255,7 @@ const START_TOLERANCE: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
 
 /// The newest `<exe stem>_YYYY-MM-DD_hh-mm-ss.rpt` in `folder` named at or after the process
 /// start: one RPT per process start, so older ones belong to earlier runs, and the exe stem
-/// keeps a client's and a server's RPTs apart.
+/// keeps a Game client's and a Dedicated server's RPTs apart.
 fn find_rpt(folder: &Path, facts: &ProcessFacts) -> Result<PathBuf, String> {
     let stem = facts.exe_path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
     let prefix = format!("{}_", stem.to_lowercase());

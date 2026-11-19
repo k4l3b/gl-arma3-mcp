@@ -51,7 +51,7 @@ impl MockGame {
                         }
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
-                            // Like the Extension: an internal id distinct from the client's,
+                            // Like the Extension: an internal id distinct from the MCP server's,
                             // and none when the Exec is refused before dispatch.
                             let exec_id =
                                 (out != "game not ready").then(|| format!("e{}", id + 40));
