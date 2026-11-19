@@ -289,10 +289,10 @@ struct Tail {
 fn read_tail(path: &Path) -> std::io::Result<Tail> {
     let mut file = open_shared(path)?;
     let len = file.metadata()?.len();
-    let whole_file = len <= SCAN_WINDOW;
     // Mid-file, read one byte before the window too: dropping everything up to the first `\n`
     // then drops only that byte when the window starts a line, or the cut line otherwise.
     let start = len.saturating_sub(SCAN_WINDOW + 1);
+    let whole_file = start == 0;
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::with_capacity((len - start) as usize);
     file.take(len - start).read_to_end(&mut bytes)?;
