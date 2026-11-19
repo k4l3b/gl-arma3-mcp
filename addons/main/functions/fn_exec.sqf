@@ -24,6 +24,7 @@ private _glmcp_source = _glmcp_parts joinString "";
 
 // Exec markers: read_rpt with `exec` returns the RPT lines between them. `begin` comes before
 // `compile` so syntax errors fall inside too. No `end` when a spawned script is terminated.
+// The marker text must match `exec_slice` in crates/glmcp-arma3-extension/src/rpt.rs.
 if (_glmcp_mode == "spawn") then {
     private _glmcp_handle = [_glmcp_id, _glmcp_source] spawn {
         params ["_glmcp_id", "_glmcp_source"];

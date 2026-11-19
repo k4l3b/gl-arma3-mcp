@@ -94,7 +94,7 @@ pub struct Filters {
 }
 
 /// Finds this process's RPT and returns its selected tail. `Err` is the message for the
-/// client.
+/// MCP server.
 pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, String> {
     let folder = rpt_folder(facts)?;
     let path = find_rpt(&folder, facts)?;
@@ -151,8 +151,12 @@ fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<St
     let mut notes = Vec::new();
     if let Some(exec) = filters.exec.as_deref() {
         let (from, to) = exec_slice(&lines, exec).ok_or_else(|| {
-            let place = if tail.whole_file { "this RPT" } else { "the last 8 MB of the RPT" };
-            format!("Exec {exec} not found in {place}")
+            if tail.whole_file {
+                format!("Exec {exec} not found in this RPT")
+            } else {
+                let mb = SCAN_WINDOW / (1024 * 1024);
+                format!("Exec {exec} not found in the last {mb} MB of the RPT")
+            }
         })?;
         if to.is_none() {
             notes.push(NO_END_MARKER.to_string());
@@ -168,7 +172,8 @@ fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<St
 }
 
 /// The indexes of the last `[GLMCP] exec <id> begin` marker and of the first matching `end`
-/// marker after it, if any. `None` when there is no begin marker.
+/// marker after it, if any. `None` when there is no begin marker. The marker text must match
+/// what `addons/main/functions/fn_exec.sqf` writes with `diag_log`.
 fn exec_slice(lines: &[&str], exec: &str) -> Option<(usize, Option<usize>)> {
     let begin = format!("[GLMCP] exec {exec} begin");
     let end = format!("[GLMCP] exec {exec} end");
@@ -251,7 +256,7 @@ const START_TOLERANCE: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
 
 /// The newest `<exe stem>_YYYY-MM-DD_hh-mm-ss.rpt` in `folder` named at or after the process
 /// start: one RPT per process start, so older ones belong to earlier runs, and the exe stem
-/// keeps a client's and a server's RPTs apart.
+/// keeps a Game client's and a Dedicated server's RPTs apart.
 fn find_rpt(folder: &Path, facts: &ProcessFacts) -> Result<PathBuf, String> {
     let stem = facts.exe_path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
     let prefix = format!("{}_", stem.to_lowercase());
@@ -289,10 +294,10 @@ struct Tail {
 fn read_tail(path: &Path) -> std::io::Result<Tail> {
     let mut file = open_shared(path)?;
     let len = file.metadata()?.len();
-    let whole_file = len <= SCAN_WINDOW;
     // Mid-file, read one byte before the window too: dropping everything up to the first `\n`
     // then drops only that byte when the window starts a line, or the cut line otherwise.
     let start = len.saturating_sub(SCAN_WINDOW + 1);
+    let whole_file = start == 0;
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::with_capacity((len - start) as usize);
     file.take(len - start).read_to_end(&mut bytes)?;
