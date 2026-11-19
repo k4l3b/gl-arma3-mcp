@@ -24,7 +24,7 @@ pub struct ProcessFacts {
 }
 
 impl ProcessFacts {
-    /// The facts of the running process. `rpt_dir` is left unset.
+    /// The facts of the running process. `rpt_dir` is left unset: it comes from `glmcp.toml`.
     pub fn current() -> Self {
         Self {
             command_line: raw_command_line(),
@@ -100,7 +100,9 @@ pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, Stri
     let path = find_rpt(&folder, facts)?;
     let tail = read_tail(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (lines, notes) = select(&tail, filters)?;
+    let mut notes: Vec<String> = no_logs_note(&facts.command_line).into_iter().collect();
+    let (lines, exec_notes) = select(&tail, filters)?;
+    notes.extend(exec_notes);
     let (text, truncated) = cap(&lines, RESPONSE_CAP);
     Ok(RptRead { file, text, truncated, notes })
 }
@@ -175,13 +177,72 @@ fn exec_slice(lines: &[&str], exec: &str) -> Option<(usize, Option<usize>)> {
     Some((from, to))
 }
 
-/// The folder holding the RPT.
+/// The folder holding the RPT: `rpt_dir` if set, else `-profiles=` from the command line
+/// (relative to the exe folder), else `%LOCALAPPDATA%\Arma 3`.
 fn rpt_folder(facts: &ProcessFacts) -> Result<PathBuf, String> {
+    if let Some(dir) = &facts.rpt_dir {
+        return Ok(dir.clone());
+    }
+    if let Some(profiles) = switch_value(&facts.command_line, "-profiles=") {
+        let exe_dir = facts.exe_path.parent().unwrap_or(Path::new(""));
+        // `join` keeps an absolute path as is.
+        return Ok(exe_dir.join(profiles));
+    }
     facts
         .local_app_data
         .as_ref()
         .map(|d| d.join("Arma 3"))
         .ok_or_else(|| "no RPT folder: %LOCALAPPDATA% is not set".to_string())
+}
+
+/// The note for an Instance started with `-noLogs` (any case): its script errors never reach
+/// the RPT.
+fn no_logs_note(command_line: &str) -> Option<String> {
+    arguments(command_line)
+        .iter()
+        .skip(1)
+        .any(|arg| arg.eq_ignore_ascii_case("-noLogs"))
+        .then(|| "this Instance runs with -noLogs; script errors are not written to the RPT".into())
+}
+
+/// The value of the last `<name><value>` argument (`name` matched case-insensitively), the
+/// exe path excluded.
+fn switch_value(command_line: &str, name: &str) -> Option<String> {
+    arguments(command_line).into_iter().skip(1).rev().find_map(|arg| {
+        let head = arg.get(..name.len())?;
+        head.eq_ignore_ascii_case(name).then(|| arg[name.len()..].to_string())
+    })
+}
+
+/// Splits a command line on whitespace outside double quotes, dropping the quotes, so both
+/// `"-profiles=C:\a b"` and `-profiles="C:\a b"` give `-profiles=C:\a b`.
+fn arguments(command_line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_arg = false;
+    let mut quoted = false;
+    for c in command_line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                in_arg = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if in_arg {
+                    args.push(std::mem::take(&mut current));
+                    in_arg = false;
+                }
+            }
+            c => {
+                current.push(c);
+                in_arg = true;
+            }
+        }
+    }
+    if in_arg {
+        args.push(current);
+    }
+    args
 }
 
 /// How far before the process start time an RPT's name may be: the name has whole seconds and
