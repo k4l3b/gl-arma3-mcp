@@ -72,7 +72,7 @@ Tools Claude will see:
 |---|---|
 | `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, version. |
 | `list_instances` | Configured instances and whether they are connected. |
-| `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). Every result that reached the game, success or error, ends with an `exec: e<n>` line: the Exec id. |
+| `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). Every result that reached the game, success or error, carries an `exec: e<n>` line with the Exec id, just before the `duration:` line. |
 | `read_rpt` | Returns the last lines of the instance's own RPT (`exec`: only one Exec's lines, e.g. `e42`; `pattern`: case-insensitive substring; `lines`: default 200, maximum 2000). Filters apply in that order. |
 
 **Reading the RPT:** `read_rpt` lets Claude read script errors and `diag_log` output itself, also on a
