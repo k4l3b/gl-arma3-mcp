@@ -1,8 +1,10 @@
 /*
  * GLMCP_fnc_formatEntries
  * The recorded Script errors of an Exec as texts (GLMCP_fnc_formatError), in source order (line, then
- * position): the engine reports them when their scopes end, which reads as random. The firings past
- * the cap of 10 entries are one last "... and N more" text.
+ * position): the engine reports them when their scopes end, which reads as random. Lines of different
+ * code (a nested `compile`, a function file) cannot be compared, so entries are grouped by their code
+ * (file and source), groups in the order their first error fired, and sorted within each group.
+ * The firings past the cap of 10 entries are one last "... and N more" text.
  *
  * Arguments: [record from GLMCP_fnc_onScriptError]
  * Returns: array of texts
@@ -10,12 +12,20 @@
 params ["_record"];
 _record params ["_entries", "_more"];
 
-// Sort [line, position, index] triples; the index keeps the comparison off the entries themselves.
+// Sort [group, line, position, index]; the index keeps the comparison off the entries themselves.
+// An error is [errorText, sourceFile, lineNumber, errorPos, content].
+private _codes = [];
 private _order = [];
-{ _order pushBack [(_x select 0) select 0, (_x select 0) select 1, _forEachIndex]; } forEach _entries;
+{
+    _x params ["", "_error"];
+    private _code = [_error select 1, _error select 4];
+    private _group = _codes find _code;
+    if (_group < 0) then { _group = _codes pushBack _code; };
+    _order pushBack [_group, _error select 2, _error select 3, _forEachIndex];
+} forEach _entries;
 _order sort true;
 private _texts = _order apply {
-    private _entry = _entries select (_x select 2);
+    private _entry = _entries select (_x select 3);
     [_entry select 1, _entry select 2] call GLMCP_fnc_formatError
 };
 if (_more > 0) then { _texts pushBack format ["... and %1 more", _more]; };
