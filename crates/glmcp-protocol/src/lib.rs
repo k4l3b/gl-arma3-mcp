@@ -56,6 +56,14 @@ pub enum Request {
         timeout_ms: u64,
     },
     Info,
+    /// The tail of the Instance's own RPT. Filters stack in this order: `exec` (the lines
+    /// between that Exec's markers), `pattern` (case-insensitive substring), `lines` (keep the
+    /// last N; the Extension applies a default and a maximum).
+    ReadRpt {
+        exec: Option<String>,
+        pattern: Option<String>,
+        lines: Option<u32>,
+    },
 }
 
 /// Messages sent by the extension to the MCP server.
@@ -78,6 +86,16 @@ pub enum Response {
         result: Option<String>,
         error: Option<String>,
         duration_ms: u64,
+    },
+    /// Reply to `ReadRpt`: the selected lines joined with `\n`. `file` is the RPT's file name,
+    /// `truncated` says the size cap dropped earlier lines, `notes` are warnings for the reader.
+    /// A failed read (e.g. no RPT found) is an `Error` instead.
+    Rpt {
+        file: String,
+        text: String,
+        truncated: bool,
+        #[serde(default)]
+        notes: Vec<String>,
     },
     Error {
         id: Option<u64>,
@@ -134,6 +152,12 @@ mod tests {
             Request::Hello { protocol: PROTOCOL_VERSION, token: None },
             Request::Exec { id: 1, code: "1+1".into(), mode: ExecMode::Call, timeout_ms: 5 },
             Request::Info,
+            Request::ReadRpt { exec: None, pattern: None, lines: None },
+            Request::ReadRpt {
+                exec: Some("e42".into()),
+                pattern: Some("Error \"ñ\"".into()),
+                lines: Some(20),
+            },
         ];
         for r in requests {
             assert_eq!(decode_line::<Request>(&encode_line(&r)).unwrap(), r);
@@ -158,6 +182,18 @@ mod tests {
                 error: Some("timeout".into()),
                 duration_ms: 9,
             },
+            Response::Rpt {
+                file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
+                text: "a\nb ñ".into(),
+                truncated: true,
+                notes: vec!["started with -noLogs".into()],
+            },
+            Response::Rpt {
+                file: "f.rpt".into(),
+                text: String::new(),
+                truncated: false,
+                notes: vec![],
+            },
             Response::Error { id: None, message: "unauthorized".into() },
             Response::Error { id: Some(4), message: "x".into() },
         ];
@@ -177,6 +213,14 @@ mod tests {
             duration_ms: 0,
         });
         assert!(line.contains("\"exec_id\":\"e42\""), "{line}");
+    }
+
+    #[test]
+    fn read_rpt_filters_are_optional_on_the_wire() {
+        assert_eq!(
+            decode_line::<Request>("{\"op\":\"read_rpt\"}").unwrap(),
+            Request::ReadRpt { exec: None, pattern: None, lines: None }
+        );
     }
 
     #[test]

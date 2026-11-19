@@ -11,7 +11,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, t
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::client::GameClient;
+use crate::client::{ClientError, GameClient};
 use crate::instances::InstanceSpec;
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 10_000;
@@ -51,6 +51,27 @@ pub struct InstanceParams {
     /// Instance name (see list_instances). Defaults to the first configured instance.
     pub instance: Option<String>,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ReadRptParams {
+    /// Instance name (see list_instances). Defaults to the first configured instance.
+    pub instance: Option<String>,
+    /// Keep only lines containing this text (case-insensitive substring, not a regex).
+    pub pattern: Option<String>,
+    /// How many of the last matching lines to return. Default 200, maximum 2000.
+    pub lines: Option<u32>,
+}
+
+const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 3 report file: script errors with expression, position and file/line, diag_log output, engine messages). Works for a remote dedicated server too.\n\
+\n\
+- `pattern`: keep only lines containing this text (case-insensitive substring), e.g. \"Error\" or your own diag_log tag.\n\
+- `lines`: how many of the last (matching) lines to return; default 200, maximum 2000.\n\
+\n\
+Only the last 8 MB of the file are searched and at most 64 KB are returned (the last lines); the reply says when it was truncated, so narrow the query with `pattern` or `lines`.";
+
+/// Says the reply was cut by the size cap.
+const RPT_TRUNCATED_NOTE: &str =
+    "truncated: only the last 64 KB are shown; narrow the query with pattern or lines.";
 
 #[derive(Clone)]
 pub struct ArmaServer {
@@ -137,6 +158,34 @@ impl ArmaServer {
         })
     }
 
+    #[tool(description = READ_RPT_DESCRIPTION)]
+    pub async fn read_rpt(
+        &self,
+        Parameters(p): Parameters<ReadRptParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let client = match self.instance(p.instance.as_deref()) {
+            Ok(c) => c,
+            Err(e) => return Ok(e),
+        };
+        Ok(match client.read_rpt(None, p.pattern, p.lines).await {
+            Ok(r) => {
+                let mut out = format!("rpt: {}\n", r.file);
+                for note in &r.notes {
+                    out.push_str(&format!("note: {note}\n"));
+                }
+                out.push('\n');
+                out.push_str(if r.text.is_empty() { "(no matching lines)" } else { &r.text });
+                if r.truncated {
+                    out.push_str(&format!("\n\n{RPT_TRUNCATED_NOTE}"));
+                }
+                success(out)
+            }
+            // The Extension's own reason, e.g. "no RPT found in <folder>".
+            Err(ClientError::Remote(m)) => error(format!("instance {:?}: {m}", client.spec.name)),
+            Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
+        })
+    }
+
     #[tool(
         description = "List the configured Arma 3 instances (e.g. local client and dedicated server), whether each one is reachable, and its game context."
     )]
@@ -167,7 +216,7 @@ impl ServerHandler for ArmaServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("glmcp-arma3-server", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code. Prefer small, verifiable snippets that return explicit values.",
+            "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
         )
     }
 }
