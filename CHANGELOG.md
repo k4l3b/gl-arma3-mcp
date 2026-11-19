@@ -9,3 +9,11 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 ### Added
 
 - MCP server: optional `--log-dir <path>` writes a log file (`glmcp_mcp_<date>_<time>_<pid>.log`) with Sessions, Execs and errors; never SQF code, results or the token.
+- `execute_sqf` results, success or error, show the Exec id as an `exec: e<n>` line.
+- `read_rpt` tool: Claude reads the last lines of an Instance's own RPT (optionally filtered by a substring), on a Game client or a remote Dedicated server; the last 8 MB are searched, at most 64 KB returned.
+- `read_rpt` finds the RPT under `-profiles=` (the usual Dedicated server setup) without configuration; the optional `rpt_dir` key in `glmcp.toml` points at it for unusual setups; an Instance started with `-noLogs` gets a note that script errors, `diag_log` output and Exec markers are not written to its RPT, and `exec` lookups say so instead of "not found".
+- Every Exec writes `[GLMCP] exec e<n> begin`/`end` markers to the RPT; `read_rpt` with `exec` returns only that Exec's lines, and `execute_sqf`'s description tells Claude to use it when a result is `"nil"` or unexpected.
+
+### Changed
+
+- Protocol version 2: an MCP server and an Extension from different versions refuse each other at `hello`; update both together.

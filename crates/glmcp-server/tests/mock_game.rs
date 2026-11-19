@@ -46,10 +46,18 @@ impl MockGame {
                             None => Response::Hello { info: Some(game_info()) },
                         },
                         Request::Info => Response::Info { info: Some(game_info()) },
+                        Request::ReadRpt { exec, pattern, lines } => {
+                            read_rpt_reply(exec, pattern, lines)
+                        }
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
+                            // Like the Extension: an internal id distinct from the MCP server's,
+                            // and none when the Exec is refused before dispatch.
+                            let exec_id =
+                                (out != "game not ready").then(|| format!("e{}", id + 40));
                             Response::Exec {
                                 id,
+                                exec_id,
                                 ok,
                                 result: ok.then(|| out.clone()),
                                 error: (!ok).then_some(out),
@@ -70,6 +78,53 @@ impl MockGame {
         self.task.abort();
         let _ = self.task.await;
     }
+}
+
+const NO_RPT: &str = r"no RPT found in C:\Users\me\AppData\Local\Arma 3";
+const RPT_FILE: &str = "Arma3_x64_2026-11-19_10-00-00.rpt";
+
+/// Canned `ReadRpt` replies: pattern `missing` fails like the Extension with no RPT; otherwise
+/// the text echoes the filters (`exec` on a first line, when given), `lines: 1` sets
+/// `truncated`, and there is always one note.
+fn read_rpt_reply(exec: Option<String>, pattern: Option<String>, lines: Option<u32>) -> Response {
+    if pattern.as_deref() == Some("missing") {
+        return Response::Error { id: None, message: NO_RPT.into() };
+    }
+    let exec = exec.map(|e| format!("exec={e:?}\n")).unwrap_or_default();
+    Response::Rpt {
+        file: RPT_FILE.into(),
+        text: format!("{exec}pattern={pattern:?}\nlines={lines:?} ñ"),
+        truncated: lines == Some(1),
+        notes: vec!["note one".into()],
+    }
+}
+
+#[tokio::test]
+async fn read_rpt_against_mock() {
+    let game = MockGame::start(0, None, answer("")).await;
+    let reply = client(game.port).read_rpt(None, Some("Error".into()), Some(20)).await.unwrap();
+    assert_eq!(reply.file, RPT_FILE);
+    assert_eq!(reply.text, "pattern=Some(\"Error\")\nlines=Some(20) ñ");
+    assert_eq!(reply.notes, vec!["note one".to_string()]);
+    assert!(!reply.truncated);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn read_rpt_truncated_flag_reaches_the_caller() {
+    let game = MockGame::start(0, None, answer("")).await;
+    assert!(client(game.port).read_rpt(None, None, Some(1)).await.unwrap().truncated);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn read_rpt_failure_maps_to_remote_error_and_keeps_the_session() {
+    let game = MockGame::start(0, None, answer("")).await;
+    let c = client(game.port);
+    let r = c.read_rpt(None, Some("missing".into()), None).await;
+    assert_eq!(r, Err(ClientError::Remote(NO_RPT.into())));
+    assert!(c.is_connected().await);
+    game.stop().await;
 }
 
 fn answer(s: &'static str) -> Handler {
@@ -95,6 +150,7 @@ async fn exec_against_mock() {
     let reply = c.exec("21*2".into(), ExecMode::Call, 1000).await.unwrap();
     assert!(reply.ok);
     assert_eq!(reply.result.as_deref(), Some("42"));
+    assert_eq!(reply.exec_id.as_deref(), Some("e41"));
     assert!(c.is_connected().await);
     game.stop().await;
 }
@@ -155,6 +211,7 @@ async fn exec_error_reply_is_not_ok() {
     let reply = client(game.port).exec("x".into(), ExecMode::Spawn, 5).await.unwrap();
     assert!(!reply.ok);
     assert_eq!(reply.error.as_deref(), Some("timeout after 5 ms"));
+    assert_eq!(reply.exec_id.as_deref(), Some("e41"));
     game.stop().await;
 }
 
@@ -180,7 +237,7 @@ async fn silent_game_times_out() {
 
 mod tools {
     use super::*;
-    use glmcp_server::tools::{ArmaServer, ExecuteSqfParams, InstanceParams};
+    use glmcp_server::tools::{ArmaServer, ExecuteSqfParams, InstanceParams, ReadRptParams};
     use rmcp::handler::server::wrapper::Parameters;
     use rmcp::model::CallToolResult;
 
@@ -219,6 +276,18 @@ mod tools {
         assert_ne!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("42") && t.contains("duration:"), "{t}");
+        assert!(t.contains("\nexec: e41\n"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_shows_exec_id_on_error() {
+        let game =
+            MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
+        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.contains("timeout after 5 ms") && t.contains("\nexec: e41\n"), "{t}");
         game.stop().await;
     }
 
@@ -228,7 +297,10 @@ mod tools {
             MockGame::start(0, None, Arc::new(|_| (false, "game not ready".to_string()))).await;
         let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
         assert_eq!(r.is_error, Some(true));
-        assert!(text(&r).contains("game not ready"));
+        let t = text(&r);
+        assert!(t.contains("game not ready"), "{t}");
+        // Refused before dispatch: no id was assigned, so no `exec:` line.
+        assert!(!t.contains("exec:"), "{t}");
         game.stop().await;
     }
 
@@ -244,6 +316,59 @@ mod tools {
         let r = server(free_port()).execute_sqf(params("1", Some("nope"))).await.unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains("local"));
+    }
+
+    fn rpt_params(pattern: Option<&str>, lines: Option<u32>) -> Parameters<ReadRptParams> {
+        Parameters(ReadRptParams {
+            instance: None,
+            exec: None,
+            pattern: pattern.map(String::from),
+            lines,
+        })
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_passes_exec_to_the_extension() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let p = Parameters(ReadRptParams {
+            instance: None,
+            exec: Some("e42".into()),
+            pattern: Some("Error".into()),
+            lines: Some(5),
+        });
+        let t = text(&server(game.port).read_rpt(p).await.unwrap());
+        assert!(t.contains("exec=\"e42\"\npattern=Some(\"Error\")\nlines=Some(5)"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_shows_file_notes_and_lines() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let r = server(game.port).read_rpt(rpt_params(Some("Error"), None)).await.unwrap();
+        assert_ne!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.starts_with(&format!("rpt: {RPT_FILE}\nnote: note one\n\n")), "{t}");
+        assert!(t.ends_with("pattern=Some(\"Error\")\nlines=None ñ"), "{t}");
+        assert!(!t.contains("truncated"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_says_when_truncated() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let t = text(&server(game.port).read_rpt(rpt_params(None, Some(1))).await.unwrap());
+        assert!(t.contains("truncated"), "{t}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn read_rpt_tool_failure_is_a_tool_error_with_the_message() {
+        let game = MockGame::start(0, None, answer("")).await;
+        let r = server(game.port).read_rpt(rpt_params(Some("missing"), None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.contains(NO_RPT) && t.contains("\"local\""), "{t}");
+        game.stop().await;
     }
 
     #[tokio::test]

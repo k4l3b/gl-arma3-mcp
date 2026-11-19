@@ -23,10 +23,17 @@ fn fake_instance() -> u16 {
                     Request::Info => Response::Info { info: Some(info()) },
                     Request::Exec { id, .. } => Response::Exec {
                         id,
+                        exec_id: Some("e1".into()),
                         ok: true,
                         result: Some("2".into()),
                         error: None,
                         duration_ms: 1,
+                    },
+                    Request::ReadRpt { .. } => Response::Rpt {
+                        file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
+                        text: "rpt line".into(),
+                        truncated: false,
+                        notes: vec![],
                     },
                 };
                 if w.write_all(encode_line(&resp).as_bytes()).is_err() {
