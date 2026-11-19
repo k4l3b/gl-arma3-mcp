@@ -22,4 +22,5 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ### Fixed
 
+- An `execute_sqf` result with a character past U+FFFF (e.g. an emoji) at a 1984-character boundary no longer comes back with `��` in its place.
 - The first call after restarting Arma 3 no longer fails with a reset connection.
