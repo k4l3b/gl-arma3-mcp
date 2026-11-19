@@ -14,26 +14,20 @@ impl std::fmt::Display for UnclosedComment {
 
 /// Replaces every `//` and `/* */` comment outside a string with one space per character,
 /// keeping its `\n` and `\r`: `compile` rejects comments (only the preprocessor removes them,
-/// and it works on files, not strings), while Script error lines and positions must still
-/// point where the caller wrote them. Strings are `"..."` and `'...'`; a doubled quote inside
-/// one reads as the string closing and reopening, which leaves it untouched all the same. An
-/// unclosed string leaves the rest as is, for the engine to report. Preprocessor directives
-/// (`#define`, ...) are not handled.
+/// and it works on files, not strings), while the line and caret of a Script error must still
+/// point where the caller wrote them. The caret is drawn by characters; the engine's raw
+/// position is a byte offset into the blanked code. Strings are `"..."` and `'...'`; a doubled
+/// quote inside one reads as the string closing and reopening, which leaves it untouched all
+/// the same. An unclosed string leaves the rest as is, for the engine to report. Preprocessor
+/// directives (`#define`, ...) are not handled.
 pub fn blank_comments(code: &str) -> Result<String, UnclosedComment> {
     let mut out = String::with_capacity(code.len());
     let mut chars = code.chars().peekable();
-    let mut line = 1;
     while let Some(c) = chars.next() {
-        if c == '\n' {
-            line += 1;
-        }
         if c == '"' || c == '\'' {
             out.push(c);
             for n in chars.by_ref() {
                 out.push(n);
-                if n == '\n' {
-                    line += 1;
-                }
                 if n == c {
                     break;
                 }
@@ -49,15 +43,13 @@ pub fn blank_comments(code: &str) -> Result<String, UnclosedComment> {
             }
         } else if c == '/' && chars.peek() == Some(&'*') {
             chars.next();
+            // Blanking keeps every `\n`, so `out` has as many lines so far as `code`.
+            let start = out.matches('\n').count() + 1;
             out.push_str("  ");
-            let start = line;
             let mut prev = '\0';
             let mut closed = false;
             for n in chars.by_ref() {
                 out.push(if n == '\n' || n == '\r' { n } else { ' ' });
-                if n == '\n' {
-                    line += 1;
-                }
                 if prev == '*' && n == '/' {
                     closed = true;
                     break;
