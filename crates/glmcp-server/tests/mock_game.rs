@@ -1,6 +1,7 @@
 //! Integration tests against a fake game that speaks the extension's TCP protocol.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use glmcp_protocol::{ExecMode, GameInfo, Request, Response, decode_line, encode_line};
@@ -194,6 +195,93 @@ async fn reconnects_after_restart() {
         Some("second")
     );
     game.stop().await;
+}
+
+/// Issue 21: the Session left over from the previous Instance run is stale; the first call
+/// after a restart must open a new one instead of failing.
+#[tokio::test]
+async fn first_call_after_restart_succeeds() {
+    let game = MockGame::start(0, None, answer("first")).await;
+    let port = game.port;
+    let c = client(port);
+    c.info().await.unwrap();
+
+    game.stop().await;
+    let game = MockGame::start(port, None, answer("second")).await;
+    let reply = c.exec("x".into(), ExecMode::Call, 1000).await.unwrap();
+    assert_eq!(reply.result.as_deref(), Some("second"));
+
+    game.stop().await;
+    let game = MockGame::start(port, None, answer("")).await;
+    assert_eq!(c.info().await.unwrap(), Some(game_info()));
+
+    game.stop().await;
+    let game = MockGame::start(port, None, answer("")).await;
+    assert_eq!(c.read_rpt(None, None, None).await.unwrap().file, RPT_FILE);
+    game.stop().await;
+}
+
+/// Fake game that answers like `MockGame`, except that it closes the connection without
+/// replying to the first request matching `dies_on`, as a game that dies mid-request.
+/// Returns its port and how many matching requests it received, across all connections.
+async fn game_dying_on(dies_on: fn(&Request) -> bool) -> (u16, Arc<AtomicUsize>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = seen.clone();
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { continue };
+            let (r, mut w) = stream.into_split();
+            let mut lines = BufReader::new(r).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let req = decode_line::<Request>(&line).unwrap();
+                if dies_on(&req) && counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                    break;
+                }
+                let resp = match req {
+                    Request::Hello { .. } => Response::Hello { info: Some(game_info()) },
+                    Request::Info => Response::Info { info: Some(game_info()) },
+                    Request::ReadRpt { exec, pattern, lines } => {
+                        read_rpt_reply(exec, pattern, lines)
+                    }
+                    Request::Exec { id, .. } => Response::Exec {
+                        id,
+                        exec_id: Some(format!("e{id}")),
+                        ok: true,
+                        result: Some("again".into()),
+                        error: None,
+                        duration_ms: 1,
+                    },
+                };
+                w.write_all(encode_line(&resp).as_bytes()).await.unwrap();
+            }
+        }
+    });
+    (port, seen, task)
+}
+
+/// The game received the Exec and may have run it: sending it again could run it twice.
+#[tokio::test]
+async fn exec_is_not_retried_once_it_was_sent() {
+    let (port, seen, task) = game_dying_on(|r| matches!(r, Request::Exec { .. })).await;
+    let c = client(port);
+    c.info().await.unwrap();
+    let r = c.exec("x".into(), ExecMode::Call, 1000).await;
+    assert!(matches!(r, Err(ClientError::NotConnected(_))), "{r:?}");
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+    task.abort();
+}
+
+/// `info` is read-only: when a reused Session dies under it, it is sent again on a new one.
+#[tokio::test]
+async fn info_is_retried_on_a_new_session() {
+    let (port, seen, task) = game_dying_on(|r| matches!(r, Request::Info)).await;
+    let c = client(port);
+    c.read_rpt(None, None, None).await.unwrap();
+    assert_eq!(c.info().await.unwrap(), Some(game_info()));
+    assert_eq!(seen.load(Ordering::SeqCst), 2);
+    task.abort();
 }
 
 #[tokio::test]
