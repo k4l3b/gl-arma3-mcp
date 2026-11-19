@@ -39,7 +39,7 @@ GLMCP_errorEhId = addMissionEventHandler ["ScriptError", {
     _this call GLMCP_fnc_onScriptError;
 }];
 if (GLMCP_errorEhId == -1) then {
-    diag_log "[GLMCP] ScriptError EH unavailable: script errors will not be reported";
+    diag_log "[GLMCP] ScriptError EH unavailable: Script errors will not be reported";
 } else {
     GLMCP_frameEhId = addMissionEventHandler ["EachFrame", {
         if (_thisEventHandler != (missionNamespace getVariable ["GLMCP_frameEhId", -1])) exitWith {

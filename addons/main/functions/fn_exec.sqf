@@ -23,8 +23,8 @@ GLMCP_inbox deleteAt _glmcp_id;
 private _glmcp_source = _glmcp_parts joinString "";
 
 // Exec markers: read_rpt with `exec` returns the RPT lines between them. `begin` comes before
-// `compile` so syntax errors fall inside too. No `end` when the code aborts on a Script error or a
-// spawned script is terminated.
+// `compile` so syntax errors fall inside too; a syntax error still writes `end`. No `end` when the
+// code aborts on a runtime Script error or a spawned script is terminated.
 // The marker text must match `exec_slice` in crates/glmcp-arma3-extension/src/rpt.rs.
 //
 // Script errors (ADR-0007): the Exec is registered in GLMCP_handles before `compile` so that

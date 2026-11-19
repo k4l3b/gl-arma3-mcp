@@ -11,6 +11,8 @@
  */
 params ["_text", "_file", "_line", "_pos", "_content", "_stack"];
 
+// stackTrace is ordered outermost first (fn_init, fn_exec, then the user's code), so the last
+// match is the innermost frame.
 private _id = "";
 {
     private _locals = _x param [3, createHashMap];
