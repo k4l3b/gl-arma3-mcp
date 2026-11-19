@@ -5,6 +5,7 @@ pub mod config;
 pub mod link;
 pub use glmcp_protocol::log;
 pub mod pending;
+pub mod rpt;
 pub mod server;
 
 use std::path::PathBuf;
@@ -17,6 +18,7 @@ use glmcp_protocol::GameInfo;
 use crate::config::{CONFIG_FILE_NAME, Config, find_config_path, may_execute};
 use crate::link::ArmaLink;
 use crate::log::Log;
+use crate::rpt::ProcessFacts;
 use crate::server::{REMOTE_CLIENT_DISABLED, Shared, start_listener};
 
 /// Extension state (stored in arma-rs global state, one per loaded extension).
@@ -123,7 +125,7 @@ fn ready(
         }
     };
     log.event(|| format!("game context: {}", describe_context(&info)));
-    let shared = Arc::new(Shared::new(config.token.clone(), log));
+    let shared = Arc::new(Shared::new(config.token.clone(), log, ProcessFacts::current()));
     *shared.info.write().unwrap() = Some(info);
     let addr = config.socket_addr(is_dedicated);
     match start_listener(addr, shared.clone(), Arc::new(ArmaLink(ctx))) {

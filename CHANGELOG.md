@@ -10,6 +10,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 - MCP server: optional `--log-dir <path>` writes a log file (`glmcp_mcp_<date>_<time>_<pid>.log`) with Sessions, Execs and errors; never SQF code, results or the token.
 - `execute_sqf` results, success or error, show the Exec id as an `exec: e<n>` line.
+- `read_rpt` tool: Claude reads the last lines of an Instance's own RPT (optionally filtered by a substring), on a Game client or a remote Dedicated server; the last 8 MB are searched, at most 64 KB returned.
 
 ### Changed
 
