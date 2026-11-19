@@ -100,8 +100,7 @@ pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, Stri
     let path = find_rpt(&folder, facts)?;
     let tail = read_tail(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let notes = Vec::new();
-    let lines = select(&tail, filters);
+    let (lines, notes) = select(&tail, filters)?;
     let (text, truncated) = cap(&lines, RESPONSE_CAP);
     Ok(RptRead { file, text, truncated, notes })
 }
@@ -139,14 +138,41 @@ pub const DEFAULT_LINES: u32 = 200;
 /// Larger `lines` values are clamped to this.
 pub const MAX_LINES: u32 = 2000;
 
-/// Applies the filters in order: `exec` (not yet honoured), `pattern`, then `lines`.
-fn select<'a>(tail: &'a Tail, filters: &Filters) -> Vec<&'a str> {
+/// Note added when an Exec has a begin marker but no end marker.
+pub const NO_END_MARKER: &str = "no end marker: the Exec is still running, timed out or was \
+    cancelled; lines after begin may belong to other scripts";
+
+/// Applies the filters in order: `exec`, `pattern`, then `lines`. Returns the lines and any
+/// notes; `Err` when the Exec is not in the tail.
+fn select<'a>(tail: &'a Tail, filters: &Filters) -> Result<(Vec<&'a str>, Vec<String>), String> {
     let mut lines: Vec<&str> = tail.lines.iter().map(String::as_str).collect();
+    let mut notes = Vec::new();
+    if let Some(exec) = filters.exec.as_deref() {
+        let (from, to) = exec_slice(&lines, exec).ok_or_else(|| {
+            let place = if tail.whole_file { "this RPT" } else { "the last 8 MB of the RPT" };
+            format!("Exec {exec} not found in {place}")
+        })?;
+        if to.is_none() {
+            notes.push(NO_END_MARKER.to_string());
+        }
+        lines.truncate(to.map_or(lines.len(), |to| to + 1));
+        lines.drain(..from);
+    }
     if let Some(pattern) = filters.pattern.as_deref().map(str::to_lowercase) {
         lines.retain(|l| l.to_lowercase().contains(&pattern));
     }
     let keep = filters.lines.unwrap_or(DEFAULT_LINES).min(MAX_LINES) as usize;
-    lines.split_off(lines.len().saturating_sub(keep))
+    Ok((lines.split_off(lines.len().saturating_sub(keep)), notes))
+}
+
+/// The indexes of the last `[GLMCP] exec <id> begin` marker and of the first matching `end`
+/// marker after it, if any. `None` when there is no begin marker.
+fn exec_slice(lines: &[&str], exec: &str) -> Option<(usize, Option<usize>)> {
+    let begin = format!("[GLMCP] exec {exec} begin");
+    let end = format!("[GLMCP] exec {exec} end");
+    let from = lines.iter().rposition(|l| l.contains(&begin))?;
+    let to = lines[from..].iter().position(|l| l.contains(&end)).map(|i| from + i);
+    Some((from, to))
 }
 
 /// The folder holding the RPT.
@@ -194,7 +220,6 @@ struct Tail {
     lines: Vec<String>,
     /// The window held the whole file. When false, earlier lines exist but were not read
     /// (an Exec not found may lie before the window).
-    #[allow(dead_code)] // Read by the `exec` filter (ticket 04).
     whole_file: bool,
 }
 
