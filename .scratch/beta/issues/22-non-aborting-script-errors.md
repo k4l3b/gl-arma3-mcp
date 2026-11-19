@@ -65,3 +65,34 @@ Some Script errors are logged by the engine while the script carries on: `[1, 2]
 - Related: 14 (Script errors fail the Exec), 06 (version compatibility), ADR-0005, ADR-0007.
 - The EH does not fire for every engine error: an undefined variable in `+` did not fire it (e8), and a second out-of-range `select` after a compile error in the same Exec did not either (e21). Those stay visible only through `read_rpt`.
 - Today `fn_onScriptError` keeps only the first error (`_id in GLMCP_errors` exits early); that is where the change starts.
+
+## Comments
+
+### 2026-11-19 (implementation and code review)
+
+On `improve/beta-22-non-aborting-script-errors`, from `a180dec`: implementation `ec6cf56`, review fixes `777d351`. `.\check.ps1` and `.\build.ps1` (HEMTT linter) pass.
+
+- **As built**:
+  - New SQF functions: `GLMCP_fnc_formatError` (split out of `fn_sendError`) and `GLMCP_fnc_sendScriptErrors`.
+  - `fn_onScriptError` records `[entries, more, lastKey, last]`.
+  - Extension command `script_error`, `Pending` collects entries per internal Exec id, and `Response::Exec.script_errors` uses `serde(default)` and is omitted when empty.
+  - `execute_sqf` lists the entries after the result.
+  - An aborted Exec builds its whole message in the Addon (failure, `survived before it:`, entries, pointer) and does not use `script_error`, so its failure path is unchanged for an older MCP server.
+  - Headings carry no count (design amended above).
+- **Fixed in review**:
+  - Each `script_error` entry is capped to the result piece budget. Before, only the source line was capped; the engine message and file were not.
+  - The last error's key is stored in the record rather than rebuilt by position in `fn_sendError`.
+  - "Extension" capitalized in a comment.
+  - The design text now matches the headings as built.
+  - Nested `compile` `×2` noted.
+- **Left as is, deliberately**: the small duplication between `fn_sendError` and `fn_sendScriptErrors` (the entry loop, the `... and N more` line), the `_isSyntax` flag, the `see read_rpt` pointer built in both SQF (abort) and Rust (ok), and the anonymous tuple in `server.rs`'s `finish`.
+- **Spawn race fixed during implementation**: the scheduled wrapper takes its errors before leaving `GLMCP_handles`; otherwise `GLMCP_fnc_checkAborted` could drop them in between.
+- **Pending: Eden check** over the live MCP link (Arma relaunched on this build). Check each of these:
+  - one survived error
+  - a loop that hits the cap and merges
+  - a survived error, then an abort
+  - `HandleDamage` from `setDamage`
+  - accents before the caret
+  - `spawn` Mode
+  - a syntax error (it now shows the EH's second firing, said to be identical)
+  - a survived error deep in a ~100 KB payload: `formatError` now runs up to 11 times unscheduled; watch for a frame hitch
