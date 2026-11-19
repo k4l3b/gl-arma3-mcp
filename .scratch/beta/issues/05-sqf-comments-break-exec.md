@@ -30,3 +30,15 @@ In testing, Claude sent SQF containing comments and the game reported an error. 
 - Unit tests for the stripper: line comment, block comment (multi-line), comment at end without newline, comment-like text inside `"..."` and `'...'` including `""` and `''`, `ñ` inside a comment (output keeps one space per character), CRLF, unclosed `/*` (error with its line), unclosed string (rest untouched).
 - `.\check.ps1` passes.
 - Live check over the link after restarting the MCP server (no Arma relaunch: the Addon does not change): re-run e3, e5 and e7, plus a Script error placed after a comment on the same line and after a multi-line block comment, to confirm the line and caret line up. The tool description may stay cached until a new session.
+
+## Comments
+
+### 2026-11-19: implemented on `fix/beta-05-sqf-comments-break-exec`
+
+- Commits: `c65129e` (implementation, from `834c278`), `2da8c28` (review fixes).
+- `glmcp_server::sqf::blank_comments` (unit tests at that seam) is called by `execute_sqf` before `client.exec`; two MockGame tests cover the wiring (blanked code reaches the game; an unclosed `/*` fails with no Exec sent). `.\check.ps1` passes.
+- `/code-review` (from `834c278`):
+  - Spec: no missing requirements or scope creep. Open point for the live check: a lone `\r` is not counted as a line break (consistent with `GLMCP_fnc_formatError`, which only looks for `\n`).
+  - Standards, fixed: the doc comment claimed raw error positions match (only the line and caret do; the engine's byte offset is into the blanked code); the three running line counters were replaced by counting the line only when a `/*` is unclosed.
+  - Standards, left: the reviewer read the CLAUDE.md rule "SQF and results must survive the round trip intact" literally and suggested an ADR or rewording it to "transport". The grilling decided no ADR (the rule is about transport); rewording CLAUDE.md is the user's call.
+- **Pending**: the live check in `## Checks` (restart the MCP server first; Arma needs no relaunch). Add a lone-`\r` case.
