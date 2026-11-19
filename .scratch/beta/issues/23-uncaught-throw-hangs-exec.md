@@ -90,3 +90,19 @@ Eden check, run by Claude over the live MCP link, Arma 3 2.22 relaunched on this
 8. Safety net: `terminate _thisScript` in `spawn` Mode stops the Exec with nothing recorded; it fails in 160 ms with `the engine reported no error` instead of the timeout (e10). Pass.
 
 Regression: a normal result, `nil`, a syntax error, and a runtime abort in both Modes behave as before (e11–e15).
+
+### 2026-11-19 (code review and fixes)
+
+`/code-review` against `main`. Fixed:
+- **Bug**: a thrown value whose `str` is `""` (`throw text ""`, confirmed in-game) was taken as "nothing thrown" and came back `ok=true`, `"nil"`. `fn_exec` now passes the thrown value wrapped in an array (`[]` when nothing was thrown).
+- ADR-0007's Consequences still said that without the EH Execs "behave as before"; it now says an abort fails with no error text, and the update note says the EachFrame check runs without the EH.
+- `fn_sendError`: an explicit `case "abort"` (an unknown kind is logged), and `_entryTexts` (computed once, skipped for a syntax error) instead of a code block named `_entries`.
+- `execute_sqf` description: the thrown value is cut to about 16000 characters.
+- CHANGELOG line moved from Added to Fixed.
+
+Left as is: the identical `try` block in both branches of `fn_exec` (moving it into a shared function would need one more function running user code; the two branches were already accepted), the name `GLMCP_fnc_cutText`, and `fn_sendResult` keeping its own surrogate check (it splits into pieces rather than cutting). Not an issue: `count` on a string counts bytes (6 for `"ñ𝄞"` against 3 units), so `cutText`'s shortcut never skips a needed cut.
+
+Eden check on the fixed build (Arma relaunched), all pass:
+- `throw text ""` fails in `call` (e0) and `spawn` Mode (e2); the RPT shows `uncaught throw:` and the `end` marker.
+- The normal throw (e1), survived errors then a throw (e3), and the safety net (e4, 149 ms) are unchanged.
+- Regression: a user `try`, a normal result and `nil` (e5), a syntax error (e6), a runtime abort (e7), and a survived error in `spawn` Mode (e8).

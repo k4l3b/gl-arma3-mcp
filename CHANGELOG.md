@@ -15,7 +15,6 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - Every Exec writes `[GLMCP] exec e<n> begin`/`end` markers to the RPT; `read_rpt` with `exec` returns only that Exec's lines, and `execute_sqf`'s description tells Claude to use it when a result is `"nil"` or unexpected.
 - A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the Script errors the engine reported (line, position and message), instead of returning `"nil"` or waiting for the timeout.
 - Script errors an Exec survives (e.g. `[1, 2] select 5`) are listed after its `execute_sqf` result under `script errors:`, in source order, with repeats merged (`×N`) and at most 10 entries; the result itself is unchanged.
-- An uncaught `throw` fails the Exec right away with the thrown value, instead of waiting for the timeout; in `spawn` Mode it no longer leaves the game re-reporting the throw and breaking later scheduled Execs until the mission is reloaded. An Exec that stops without any reported Script error also fails right away.
 
 ### Changed
 
@@ -23,6 +22,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ### Fixed
 
+- An uncaught `throw` fails the Exec right away with the thrown value, instead of waiting for the timeout; in `spawn` Mode it no longer leaves the game re-reporting the throw and breaking later scheduled Execs until the mission is reloaded. An Exec that stops without any reported Script error also fails right away.
 - An `execute_sqf` result with a character past U+FFFF (e.g. an emoji) at a 1984-character boundary no longer comes back with `��` in its place.
 - The first call after restarting Arma 3 no longer fails with a reset connection.
 - `execute_sqf` code with `//` or `/* */` comments no longer fails with "invalid number": the MCP server blanks comments outside strings before sending, keeping Script error lines and positions; an unclosed `/*` fails the call without running anything. Preprocessor directives (`#define`, ...) are still not supported.
