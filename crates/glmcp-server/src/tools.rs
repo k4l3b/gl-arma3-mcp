@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::client::{ClientError, GameClient};
 use crate::instances::InstanceSpec;
+use crate::sqf;
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 10_000;
 
@@ -24,6 +25,7 @@ Modes:\n\
 \n\
 Notes:\n\
 - A syntax error, or a runtime error that stops the code, fails the tool with the Script errors the engine reported (line, position, message). Errors the code survives are listed after the result under `script errors:`; the result is still returned, but may be wrong. The engine reports only the first error of each scope (a `call {}`, a loop iteration, the code itself), when that scope ends, so the error that stopped the code may be any of those listed, or missing, and later errors in the same scope are not reported; errors inside object event handlers are never reported here. Some errors only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
+- Prefer code without comments: they add nothing to an Exec and cost tokens. If present, `//` and `/* */` are blanked before compiling, so error lines and positions still match. Preprocessor directives (`#define`, `#include`, ...) are not supported.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
 
@@ -132,7 +134,11 @@ impl ArmaServer {
             Mode::Spawn => ExecMode::Spawn,
         };
         let timeout_ms = p.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
-        Ok(match client.exec(p.code, mode, timeout_ms).await {
+        let code = match sqf::blank_comments(&p.code) {
+            Ok(c) => c,
+            Err(e) => return Ok(error(e.to_string())),
+        };
+        Ok(match client.exec(code, mode, timeout_ms).await {
             Ok(r) => {
                 let exec = r.exec_id.as_ref().map(|e| format!("exec: {e}\n")).unwrap_or_default();
                 let trailer = format!("\n\n{exec}duration: {} ms", r.duration_ms);
