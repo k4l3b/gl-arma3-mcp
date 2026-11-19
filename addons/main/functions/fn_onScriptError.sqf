@@ -8,11 +8,14 @@
  * whose locals hold _glmcp_id (set by fn_exec.sqf). Errors in scripts an Exec spawned have no such
  * frame and are ignored.
  *
- * Record per Exec: [entries, more, last]
+ * Record per Exec: [entries, more, lastKey, last]
  * - entries: up to 10 of [key, error, count]; repeats of the same error (same line,
  *   position, message and file) only raise count.
  * - more: how many firings did not fit in entries.
- * - last: the last error. Nothing runs after an abort, so it is the one that stopped an aborted Exec.
+ * - lastKey, last: the key and the last error. Nothing runs after an abort, so it is the one that
+ *   stopped an aborted Exec.
+ * A syntax error fires twice: the Exec's own compile is reported once (GLMCP_fnc_sendError), but a
+ * failing `compile` inside the user's code shows as one survived entry x2.
  * error is [errorText, sourceFile, lineNumber, errorPos, content].
  *
  * Arguments: [errorText, sourceFile, lineNumber, errorPos, content, stackTrace]
@@ -32,7 +35,7 @@ private _id = "";
 
 if (_id == "" || {!(_id in GLMCP_handles)}) exitWith {};
 
-private _record = GLMCP_errors getOrDefault [_id, [[], 0, []], true];
+private _record = GLMCP_errors getOrDefault [_id, [[], 0, [], []], true];
 _record params ["_entries", "_more"];
 private _error = [_text, _file, _line, _pos, _content];
 private _key = [_line, _pos, _text, _file];
@@ -47,4 +50,5 @@ if (_i >= 0) then {
         _record set [1, _more + 1];
     };
 };
-_record set [2, _error];
+_record set [2, _key];
+_record set [3, _error];

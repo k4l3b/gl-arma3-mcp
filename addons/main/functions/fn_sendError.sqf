@@ -18,7 +18,7 @@
  * Arguments: [id, record from GLMCP_fnc_onScriptError, isSyntaxError]
  */
 params ["_id", "_record", "_isSyntax"];
-_record params ["_entries", "_more", "_last"];
+_record params ["_entries", "_more", "_lastKey", "_last"];
 
 private _lf = toString [10];
 private _msg = [_last] call GLMCP_fnc_formatError;
@@ -26,8 +26,7 @@ private _msg = [_last] call GLMCP_fnc_formatError;
 if (!_isSyntax) then {
     // Take the aborting firing out of the survived ones: it was merged into an entry or, past the
     // cap, counted in `more`.
-    private _key = [_last select 2, _last select 3, _last select 0, _last select 1];
-    private _i = _entries findIf { (_x select 0) isEqualTo _key };
+    private _i = _entries findIf { (_x select 0) isEqualTo _lastKey };
     if (_i >= 0) then {
         private _entry = _entries select _i;
         if ((_entry select 2) > 1) then { _entry set [2, (_entry select 2) - 1]; } else { _entries deleteAt _i; };

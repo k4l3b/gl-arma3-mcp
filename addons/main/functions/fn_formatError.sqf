@@ -7,7 +7,7 @@
  *         ^
  *
  * Built only from the EH's structured params; the engine message is localized and passed through as is.
- * The source line is cut to 160 characters, so the text fits one callExtension argument.
+ * The source line is cut to 160 characters; GLMCP_fnc_sendScriptErrors still caps the whole text.
  *
  * Arguments: [[errorText, sourceFile, lineNumber, errorPos, content], count]
  * Returns: the text, without a trailing newline
