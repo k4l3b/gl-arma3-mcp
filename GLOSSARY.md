@@ -23,7 +23,7 @@ _Avoid_: package
 ## Runtime
 
 **Instance**:
-An Arma 3 game running the Mod, known to the MCP server by a name such as `local` or `server`. Restarting the game keeps the Instance; each launch is a new Instance run.
+Arma 3 running the Mod, known to the MCP server by a name such as `local` or `server`. Restarting Arma 3 keeps the Instance; each launch is a new Instance run.
 _Avoid_: game, host, target
 
 **Instance run**:
