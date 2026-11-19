@@ -1,6 +1,6 @@
 # First request after a game restart fails with a reset connection
 
-Status: ready-for-agent
+Status: done
 
 Found in: `feat/beta-04-rpt` (Eden check, 2026-11-19)
 
@@ -42,3 +42,7 @@ MCP server rebuilt from `82834aa` via `live-mcp.ps1`. `get_game_info` opened a S
 ```
 
 The pre-send check caught the stale Session (the same 10054 as the original report); the retry backstop did not fire. Unverified live: the backstop itself (covered by mock tests only) and a Dedicated server restart.
+
+### 2026-11-19: done
+
+Landed through PR #19 (commits `492fd4b`, `82834aa`, `f886de3`, `48ac171`). Every Acceptance item passed: the mock tests, the changelog line, `check.ps1`, and the live restart check above. No `/code-review` was run on this branch. The backstop retry (mock tests only) and a Dedicated server restart stay unverified live; 15 (verify Dedicated server) can cover the latter.
