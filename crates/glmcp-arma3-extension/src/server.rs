@@ -154,27 +154,41 @@ async fn execute(
 
     // `exec_id` is the internal id, once assigned. A failure reported by the game is a result
     // body, so only its size is logged; failures raised by the bridge are logged as is.
-    let finish = |exec_id: Option<&str>, result: Result<String, String>, from_game: bool| {
-        let duration_ms = started.elapsed().as_millis() as u64;
-        shared.log.event(|| {
-            let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
-            let outcome = match &result {
-                Ok(_) => "ok".to_string(),
-                Err(e) if from_game => format!("failed (Script error, {} bytes)", e.len()),
-                Err(e) => format!("failed ({e})"),
-            };
-            format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
-        });
-        let exec_id = exec_id.map(String::from);
-        match result {
-            Ok(r) => {
-                Response::Exec { id, exec_id, ok: true, result: Some(r), error: None, duration_ms }
+    let finish =
+        |exec_id: Option<&str>, result: Result<(String, Vec<String>), String>, from_game: bool| {
+            let duration_ms = started.elapsed().as_millis() as u64;
+            shared.log.event(|| {
+                let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
+                let outcome = match &result {
+                    Ok((_, errors)) if errors.is_empty() => "ok".to_string(),
+                    Ok((_, errors)) => format!("ok ({} survived Script errors)", errors.len()),
+                    Err(e) if from_game => format!("failed (Script error, {} bytes)", e.len()),
+                    Err(e) => format!("failed ({e})"),
+                };
+                format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
+            });
+            let exec_id = exec_id.map(String::from);
+            match result {
+                Ok((r, script_errors)) => Response::Exec {
+                    id,
+                    exec_id,
+                    ok: true,
+                    result: Some(r),
+                    error: None,
+                    duration_ms,
+                    script_errors,
+                },
+                Err(e) => Response::Exec {
+                    id,
+                    exec_id,
+                    ok: false,
+                    result: None,
+                    error: Some(e),
+                    duration_ms,
+                    script_errors: Vec::new(),
+                },
             }
-            Err(e) => {
-                Response::Exec { id, exec_id, ok: false, result: None, error: Some(e), duration_ms }
-            }
-        }
-    };
+        };
 
     let Some(info) = shared.info() else {
         return finish(None, Err("game not ready".into()), false);
@@ -195,7 +209,9 @@ async fn execute(
 
     let some_id = Some(exec_id.as_str());
     match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
-        Ok(Ok(Outcome::Ok(result))) => finish(some_id, Ok(result), false),
+        Ok(Ok(Outcome::Ok { result, script_errors })) => {
+            finish(some_id, Ok((result, script_errors)), false)
+        }
         Ok(Ok(Outcome::Err(error))) => finish(some_id, Err(error), true),
         Ok(Ok(Outcome::Aborted(reason))) => finish(some_id, Err(reason), false),
         Ok(Err(_)) => finish(some_id, Err("cancelled".into()), false),
@@ -307,6 +323,11 @@ mod tests {
                 && let Some(result) = r(&data[4])
             {
                 let shared = self.shared.get().unwrap();
+                // Code starting with `err:` survives one Script error, sent before the result
+                // as the Addon does.
+                if data[4].starts_with("err:") {
+                    shared.pending.push_script_error(id, format!("{} survived", data[4])).unwrap();
+                }
                 shared.pending.push_chunk(id, true, 0, 1, result).unwrap();
             }
         }
@@ -661,6 +682,28 @@ mod tests {
         let rb = b.recv().await.unwrap();
         assert!(matches!(ra, Response::Exec { id: 1, result: Some(ref r), .. } if r == "A"));
         assert!(matches!(rb, Response::Exec { id: 1, result: Some(ref r), .. } if r == "B"));
+    }
+
+    #[tokio::test]
+    async fn survived_script_errors_stay_with_their_exec_across_sessions() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|code| Some(code.to_string()))));
+        let mut a = connect(&shared, &link);
+        let mut b = connect(&shared, &link);
+        let mut c = connect(&shared, &link);
+        hello(&mut a, None).await;
+        hello(&mut b, None).await;
+        hello(&mut c, None).await;
+        a.send(&exec(1, "err:A", 1000)).await;
+        b.send(&exec(1, "err:B", 1000)).await;
+        c.send(&exec(1, "C", 1000)).await;
+        let errors = |r: Response| match r {
+            Response::Exec { ok: true, script_errors, .. } => script_errors,
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(errors(a.recv().await.unwrap()), vec!["err:A survived".to_string()]);
+        assert_eq!(errors(b.recv().await.unwrap()), vec!["err:B survived".to_string()]);
+        assert!(errors(c.recv().await.unwrap()).is_empty());
     }
 
     #[tokio::test]

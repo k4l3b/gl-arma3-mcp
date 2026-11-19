@@ -23,7 +23,7 @@ Modes:\n\
 - \"spawn\": scheduled. Allows `sleep`/`waitUntil`; the tool waits until the script finishes or `timeout_ms` expires (then the script is terminated).\n\
 \n\
 Notes:\n\
-- A syntax error, or a runtime error that stops the code, fails the tool with the first error, its line and position. Some engine errors do not stop the code and only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
+- A syntax error, or a runtime error that stops the code, fails the tool with the Script errors the engine reported (line, position, message). Errors the code survives are listed after the result under `script errors:`; the result is still returned, but may be wrong. The engine reports only the first error of each scope (a `call {}`, a loop iteration, the code itself), when that scope ends, so the error that stopped the code may be any of those listed, or missing, and later errors in the same scope are not reported; errors inside object event handlers are never reported here. Some errors only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
 
@@ -134,10 +134,18 @@ impl ArmaServer {
         let timeout_ms = p.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
         Ok(match client.exec(p.code, mode, timeout_ms).await {
             Ok(r) => {
-                let exec = r.exec_id.map(|e| format!("exec: {e}\n")).unwrap_or_default();
+                let exec = r.exec_id.as_ref().map(|e| format!("exec: {e}\n")).unwrap_or_default();
                 let trailer = format!("\n\n{exec}duration: {} ms", r.duration_ms);
                 if r.ok {
-                    success(format!("{}{trailer}", r.result.unwrap_or_default()))
+                    // Survived Script errors go after the result, never inside it (ADR-0005).
+                    let mut errors = String::new();
+                    if !r.script_errors.is_empty() {
+                        errors = format!("\n\nscript errors:\n{}", r.script_errors.join("\n"));
+                        if let Some(e) = &r.exec_id {
+                            errors.push_str(&format!("\nsee read_rpt exec {e}"));
+                        }
+                    }
+                    success(format!("{}{errors}{trailer}", r.result.unwrap_or_default()))
                 } else {
                     error(format!("{}{trailer}", r.error.unwrap_or_else(|| "unknown error".into())))
                 }

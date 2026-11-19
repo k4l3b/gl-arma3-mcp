@@ -11,5 +11,7 @@ An Exec whose own code fails with a Script error (a syntax error in `compile`, o
 
 - Renaming `_glmcp_id` in `fn_exec.sqf` silently breaks error reporting; the name is part of this contract.
 - An error in a script the Exec `spawn`s has no `_glmcp_id` frame and is not attributed to the Exec, by design.
-- Errors the script survives are not reported (see `.scratch/beta/issues/22-non-aborting-script-errors.md`).
+- Errors the script survives were not reported at first; see the update below.
 - Without the EH (older Arma), Execs behave as before this ADR.
+
+**Update (2026-11-19):** errors the script survives are reported too (beta 22). The EH records every error of an Exec (repeats merged, at most 10 entries); a finished Exec sends them to the Extension with a `script_error` command before its result, and the MCP server lists them after the result, keeping the `str` result intact (ADR-0005). The Eden check showed that the engine reports an error only when its scope ends, and only the first error of each scope; an abort in a scope that already holds an error is never reported. So an aborted Exec no longer names a cause ("the first error" in this ADR): it lists every recorded error in source order. Errors inside object EHs (e.g. `Deleted`) arrive with an empty stack trace and cannot be attributed to an Exec.

@@ -79,6 +79,9 @@ pub enum Response {
     },
     /// `exec_id` is the Extension's internal Exec id (`e<n>`), absent when the Exec was refused
     /// before one was assigned (e.g. "game not ready").
+    /// `script_errors` are the Script errors an `ok` Exec survived, one formatted entry each
+    /// (an aborted Exec carries them inside `error`). Optional on the wire, so an Extension and
+    /// an MCP server from either side of this field still talk.
     Exec {
         id: u64,
         exec_id: Option<String>,
@@ -86,6 +89,8 @@ pub enum Response {
         result: Option<String>,
         error: Option<String>,
         duration_ms: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        script_errors: Vec<String>,
     },
     /// Reply to `ReadRpt`: the selected lines joined with `\n`. `file` is the RPT's file name,
     /// `truncated` says the size cap dropped earlier lines, `notes` are warnings for the reader.
@@ -172,6 +177,7 @@ mod tests {
                 result: Some("2".into()),
                 error: None,
                 duration_ms: 3,
+                script_errors: vec![],
             },
             Response::Exec {
                 id: 3,
@@ -180,6 +186,7 @@ mod tests {
                 result: None,
                 error: Some("timeout".into()),
                 duration_ms: 9,
+                script_errors: vec![],
             },
             Response::Rpt {
                 file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
@@ -210,8 +217,36 @@ mod tests {
             result: Some("2".into()),
             error: None,
             duration_ms: 0,
+            script_errors: vec![],
         });
         assert!(line.contains("\"exec_id\":\"e42\""), "{line}");
+    }
+
+    #[test]
+    fn exec_response_carries_survived_script_errors() {
+        let r = Response::Exec {
+            id: 1,
+            exec_id: Some("e42".into()),
+            ok: true,
+            result: Some("nil".into()),
+            error: None,
+            duration_ms: 0,
+            script_errors: vec!["Script error at line 1: \"ñ\"\n  x\n  ^".into()],
+        };
+        assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
+    }
+
+    #[test]
+    fn script_errors_are_optional_on_the_wire() {
+        // An Extension from before script_errors existed.
+        let line = "{\"type\":\"exec\",\"id\":1,\"exec_id\":\"e1\",\"ok\":true,\"result\":\"2\",\"error\":null,\"duration_ms\":0}";
+        match decode_line::<Response>(line).unwrap() {
+            Response::Exec { script_errors, .. } => assert!(script_errors.is_empty()),
+            other => panic!("unexpected {other:?}"),
+        }
+        // And none on the wire when there are none, so an older MCP server sees the same line.
+        let r = decode_line::<Response>(line).unwrap();
+        assert!(!encode_line(&r).contains("script_errors"));
     }
 
     #[test]
