@@ -1,0 +1,24 @@
+/*
+ * GLMCP_fnc_checkAborted
+ * EachFrame mission EH (see fn_init.sqf and ADR-0007). An Exec with a recorded Script error that is
+ * still registered in GLMCP_handles but no longer running was aborted by that error: fail it.
+ *
+ * - "call" Mode runs synchronously, so by any later EachFrame it either finished (and fn_exec.sqf
+ *   removed it from GLMCP_handles) or aborted. Its handle is scriptNull.
+ * - "spawn" Mode aborted when its script is done but it never removed itself from GLMCP_handles.
+ * An Exec that survives its error removes itself on completion and its error is dropped.
+ */
+if (count GLMCP_errors == 0) exitWith {};
+
+{
+    private _handle = GLMCP_handles getOrDefault [_x, objNull];
+    if (_handle isEqualType objNull) then {
+        // Finished (or cancelled) after a survived error: nothing to report.
+        GLMCP_errors deleteAt _x;
+    } else {
+        if (isNull _handle || {scriptDone _handle}) then {
+            GLMCP_handles deleteAt _x;
+            [_x, GLMCP_errors deleteAt _x] call GLMCP_fnc_sendError;
+        };
+    };
+} forEach keys GLMCP_errors;

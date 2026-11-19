@@ -13,3 +13,6 @@
 
 # Local tooling (skills are symlinked from .agents/skills)
 /.claude/skills/
+
+# MCP server copy registered in this repo's Claude Code session, and its logs
+/.mcp-live/

@@ -160,7 +160,7 @@ async fn execute(
             let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
             let outcome = match &result {
                 Ok(_) => "ok".to_string(),
-                Err(e) if from_game => format!("failed (SQF error, {} bytes)", e.len()),
+                Err(e) if from_game => format!("failed (script error, {} bytes)", e.len()),
                 Err(e) => format!("failed ({e})"),
             };
             format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")

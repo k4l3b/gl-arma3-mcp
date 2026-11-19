@@ -18,6 +18,9 @@ class CfgFunctions {
             class exec {};
             class cancel {};
             class sendResult {};
+            class sendError {};
+            class onScriptError {};
+            class checkAborted {};
         };
     };
 };
