@@ -945,15 +945,14 @@ mod tests {
         /// An RPT larger than 8 MB whose last 8 MB start inside the `BOUNDARY` line:
         /// `FIRST`, filler, `BOUNDARY-START x… BOUNDARY-END`, `AFTER`, filler.
         fn larger_than_window() -> (tempfile::TempDir, ProcessFacts) {
-            const WINDOW: usize = 8 * 1024 * 1024;
             let filler = |n: usize| format!("{}\r\n", "f".repeat(98)).repeat(n);
             // The last 8 MB: 103 bytes of the boundary line, then `AFTER` and filler.
             let after = "AFTER\r\n";
-            let rest = WINDOW - 103 - after.len();
+            let rest = rpt::SCAN_WINDOW as usize - 103 - after.len();
             let tail = format!("{after}{}{}\r\n", filler(rest / 100), "f".repeat(rest % 100 - 2));
             let boundary = format!("BOUNDARY-START {} BOUNDARY-END\r\n", "x".repeat(500));
             let text = format!("FIRST\r\n{}{boundary}{tail}", filler(1000));
-            assert_eq!(tail.len() + 103, WINDOW);
+            assert_eq!(tail.len() + 103, rpt::SCAN_WINDOW as usize);
             let (dir, rpts) = appdata();
             write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
             let facts = facts(dir.path(), CLIENT_EXE);
@@ -971,7 +970,23 @@ mod tests {
             assert_eq!(after, "AFTER");
         }
 
-        const CAP: usize = 64 * 1024;
+        /// An RPT of exactly `size` bytes: a `FIRST` line, then one long filler line.
+        fn rpt_of_size(size: usize) -> (tempfile::TempDir, ProcessFacts) {
+            let first = "FIRST\r\n";
+            let text = format!("{first}{}\r\n", "f".repeat(size - first.len() - 2));
+            assert_eq!(text.len(), size);
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let facts = facts(dir.path(), CLIENT_EXE);
+            (dir, facts)
+        }
+
+        #[tokio::test]
+        async fn a_file_one_byte_over_the_window_is_read_whole() {
+            let (_dir, facts) = rpt_of_size(rpt::SCAN_WINDOW as usize + 1);
+            let (_, first, ..) = rpt(read(facts, Some("first"), None).await);
+            assert_eq!(first, "FIRST");
+        }
 
         #[tokio::test]
         async fn response_over_64_kb_keeps_the_last_lines() {
@@ -983,7 +998,11 @@ mod tests {
             let (_, text, truncated, _) =
                 rpt(read(facts(dir.path(), CLIENT_EXE), None, Some(2000)).await);
             assert!(truncated);
-            assert!(text.len() <= CAP && text.len() > CAP - 300, "{}", text.len());
+            assert!(
+                text.len() <= rpt::RESPONSE_CAP && text.len() > rpt::RESPONSE_CAP - 300,
+                "{}",
+                text.len()
+            );
             assert!(text.ends_with(&format!("1000 {}", "ñ".repeat(100))));
             // Only whole lines.
             assert!(text.lines().all(|l| l.len() == 205), "partial line");
@@ -1001,8 +1020,8 @@ mod tests {
             let (_, text, truncated, _) =
                 rpt(read(facts(dir.path(), CLIENT_EXE), None, None).await);
             assert!(truncated);
-            assert_eq!(text.len(), CAP - 1);
-            assert_eq!(text, format!("{}z", "ñ".repeat((CAP - 2) / 2)));
+            assert_eq!(text.len(), rpt::RESPONSE_CAP - 1);
+            assert_eq!(text, format!("{}z", "ñ".repeat((rpt::RESPONSE_CAP - 2) / 2)));
         }
 
         #[tokio::test]
