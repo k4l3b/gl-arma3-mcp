@@ -732,6 +732,93 @@ mod tests {
             }
         }
 
+        /// Where the RPT is looked for (`-profiles=`, `rpt_dir`) and the `-noLogs` note.
+        mod folder_and_nologs {
+            use super::*;
+
+            const RPT: &str = "Arma3_x64_2026-11-19_10-00-01.rpt";
+
+            /// A client started with `args` after the exe, with an empty `%LOCALAPPDATA%`.
+            fn with_args(appdata: &Path, exe: &str, args: &str) -> ProcessFacts {
+                ProcessFacts { command_line: format!("\"{exe}\" {args}"), ..facts(appdata, exe) }
+            }
+
+            #[tokio::test]
+            async fn profiles_absolute_path_is_used() {
+                let (dir, _) = appdata();
+                let profiles = tempfile::tempdir().unwrap();
+                write(profiles.path(), RPT, "from profiles");
+                let args =
+                    format!("-skipIntro -profiles={} -world=empty", profiles.path().display());
+                let (_, text, _, _) =
+                    rpt(read(with_args(dir.path(), CLIENT_EXE, &args), None, None).await);
+                assert_eq!(text, "from profiles");
+            }
+
+            /// A game folder holding `arma3_x64.exe` and a `profile dir` with this run's RPT.
+            fn game_folder() -> (tempfile::TempDir, String) {
+                let game = tempfile::tempdir().unwrap();
+                let profiles = game.path().join("profile dir");
+                std::fs::create_dir(&profiles).unwrap();
+                write(&profiles, RPT, "from profiles");
+                let exe = game.path().join("arma3_x64.exe").display().to_string();
+                (game, exe)
+            }
+
+            #[tokio::test]
+            async fn profiles_relative_path_starts_at_the_exe_folder() {
+                let (dir, _) = appdata();
+                let (_game, exe) = game_folder();
+                for args in [
+                    r#""-profiles=profile dir" -noSplash"#,
+                    r#"-profiles="profile dir" -noSplash"#,
+                    r#"-noSplash -PROFILES="profile dir""#,
+                    r#"-Profiles=".\profile dir""#,
+                ] {
+                    let (_, text, _, _) =
+                        rpt(read(with_args(dir.path(), &exe, args), None, None).await);
+                    assert_eq!(text, "from profiles", "{args}");
+                }
+            }
+
+            #[tokio::test]
+            async fn rpt_dir_wins_over_profiles() {
+                let (dir, _) = appdata();
+                let (_game, exe) = game_folder();
+                let configured = tempfile::tempdir().unwrap();
+                write(configured.path(), RPT, "from rpt_dir");
+                let facts = ProcessFacts {
+                    rpt_dir: Some(configured.path().to_path_buf()),
+                    ..with_args(dir.path(), &exe, r#"-profiles="profile dir""#)
+                };
+                let (_, text, _, _) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "from rpt_dir");
+            }
+
+            #[tokio::test]
+            async fn without_profiles_or_rpt_dir_reads_local_app_data() {
+                let (dir, rpts) = appdata();
+                let (_game, exe) = game_folder();
+                write(&rpts, RPT, "from appdata");
+                let facts = with_args(dir.path(), &exe, "-skipIntro -profilesX=nope");
+                let (_, text, _, _) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "from appdata");
+            }
+
+            #[tokio::test]
+            async fn no_logs_adds_a_note_and_still_reads() {
+                let (dir, rpts) = appdata();
+                write(&rpts, RPT, "still here");
+                let facts = with_args(dir.path(), CLIENT_EXE, "-skipIntro -NOLOGS");
+                let (_, text, _, notes) = rpt(read(facts, None, None).await);
+                assert_eq!(text, "still here");
+                assert_eq!(
+                    notes,
+                    ["this Instance runs with -noLogs; script errors are not written to the RPT"]
+                );
+            }
+        }
+
         #[tokio::test]
         async fn returns_the_tail_of_this_instances_rpt() {
             let (dir, rpts) = appdata();
