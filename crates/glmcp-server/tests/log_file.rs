@@ -28,6 +28,7 @@ fn fake_instance() -> u16 {
                         result: Some("2".into()),
                         error: None,
                         duration_ms: 1,
+                        script_errors: vec![],
                     },
                     Request::ReadRpt { .. } => Response::Rpt {
                         file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),

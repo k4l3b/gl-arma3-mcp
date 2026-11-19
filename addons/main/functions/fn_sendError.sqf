@@ -1,56 +1,36 @@
 /*
  * GLMCP_fnc_sendError
- * Fails an Exec with ok=false and its first Script error (see ADR-0007):
+ * Fails an Exec with ok=false (see ADR-0007).
  *
- *   Script error at line 2: <engine message>
+ * A syntax error in the Exec's own compile is that one error (the EH's second firing is not listed):
+ *
+ *   Script error at line 1: <engine message>
+ *     [1, 2; _x
+ *          ^
+ *   see read_rpt exec e18
+ *
+ * A runtime abort lists every recorded error in source order without naming one as the cause: the
+ * engine reports each scope's first error when the scope ends, so the error that stopped the code may
+ * be any of them, or not reported at all (Eden check of beta 22).
+ *
+ *   Script error, the code stopped:
+ *   Script error at line 3: <engine message> x12
+ *     _a select 5
+ *        ^
+ *   Script error at line 9: <engine message>
  *     1 + "a"
  *         ^
  *   see read_rpt exec e18
  *
- * Built only from the EH's structured params; the engine message is localized and passed through as is.
- *
- * Arguments: [id, [errorText, sourceFile, lineNumber, errorPos, content]]
+ * Arguments: [id, record from GLMCP_fnc_onScriptError, isSyntaxError]
  */
-params ["_id", "_error"];
-_error params ["_text", "_file", "_line", "_pos", "_content"];
+params ["_id", "_record", "_isSyntax"];
 
-// The line holding the error position, by characters (toArray) so accents never split.
-// `for` (unlike `while`) has no 10000 iteration cap in unscheduled code.
-private _chars = toArray _content;
-private _n = count _chars;
-// errorPos is a UTF-8 byte offset: turn it into a character index.
-private _bytes = 0;
-private _charPos = _n;
-for "_i" from 0 to (_n - 1) do {
-    if (_bytes >= _pos) exitWith { _charPos = _i; };
-    private _c = _chars select _i;
-    _bytes = _bytes + ([[[4, 3] select (_c < 65536), 2] select (_c < 2048), 1] select (_c < 128));
-};
-_pos = _charPos max 0;
-private _start = 0;
-for "_i" from (_pos - 1) to 0 step -1 do {
-    if ((_chars select _i) == 10) exitWith { _start = _i + 1; };
-};
-private _end = _n;
-for "_i" from _pos to (_n - 1) do {
-    if ((_chars select _i) in [10, 13]) exitWith { _end = _i; };
-};
-
-// Long lines: a window of 160 characters around the error position.
-private _from = _start;
-private _to = _end;
-if (_to - _from > 160) then {
-    _from = (_pos - 80) max _start;
-    _to = (_from + 160) min _end;
-};
-// The caret keeps the line's tabs so it lines up under the error position.
-private _pad = (_chars select [_from, _pos - _from]) apply { [32, 9] select (_x == 9) };
-
-private _where = if (_file == "") then { format ["at line %1", _line] } else { format ["in %1 at line %2", _file, _line] };
 private _lf = toString [10];
-private _msg = "Script error " + _where + ": " + _text + _lf
-    + "  " + toString (_chars select [_from, _to - _from]) + _lf
-    + "  " + toString _pad + "^" + _lf
-    + "see read_rpt exec " + _id;
+private _msg = if (_isSyntax) then {
+    [_record select 2] call GLMCP_fnc_formatError
+} else {
+    "Script error, the code stopped:" + _lf + (([_record] call GLMCP_fnc_formatEntries) joinString _lf)
+};
 
-[_id, false, _msg] call GLMCP_fnc_sendResult;
+[_id, false, _msg + _lf + "see read_rpt exec " + _id] call GLMCP_fnc_sendResult;

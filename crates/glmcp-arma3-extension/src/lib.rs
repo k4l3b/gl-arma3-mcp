@@ -45,6 +45,7 @@ pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
         .command("version", version)
         .command("ready", ready)
         .command("result", result)
+        .command("script_error", script_error)
         .state(Arc::new(Bridge { config_dir, loaded_at: Local::now(), active: Mutex::new(None) }))
         .finish()
 }
@@ -172,6 +173,24 @@ fn result(ctx: Context, id: String, ok: bool, index: u32, total: u32, data: Stri
         Ok(()) => "ok".into(),
         Err(e) => {
             a.shared.log.event(|| format!("result {id} rejected: {e}"));
+            format!("error:{e}")
+        }
+    }
+}
+
+/// One Script error an Exec survived, sent by the Addon before the Exec's result.
+fn script_error(ctx: Context, id: String, text: String) -> String {
+    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
+        return "error:no state".into();
+    };
+    let active = bridge.active.lock().unwrap();
+    let Some(a) = active.as_ref() else {
+        return "error:not listening".into();
+    };
+    match a.shared.pending.push_script_error(&id, text) {
+        Ok(()) => "ok".into(),
+        Err(e) => {
+            a.shared.log.event(|| format!("script error for {id} rejected: {e}"));
             format!("error:{e}")
         }
     }
@@ -459,6 +478,16 @@ mod tests {
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("x")];
         let out = ext.call("result", Some(args)).0;
         assert!(out.starts_with("error:"), "{out}");
+    }
+
+    #[test]
+    fn script_error_unknown_id() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(dir.path(), free_port());
+        let ext = build_extension(Some(dir.path().into())).testing();
+        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        let out = ext.call("script_error", Some(vec![q("e999"), q("x")])).0;
+        assert!(out.starts_with("error:unknown execution id e999"), "{out}");
     }
 
     #[test]

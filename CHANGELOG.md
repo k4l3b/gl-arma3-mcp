@@ -13,7 +13,8 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - `read_rpt` tool: Claude reads the last lines of an Instance's own RPT (optionally filtered by a substring), on a Game client or a remote Dedicated server; the last 8 MB are searched, at most 64 KB returned.
 - `read_rpt` finds the RPT under `-profiles=` (the usual Dedicated server setup) without configuration; the optional `rpt_dir` key in `glmcp.toml` points at it for unusual setups; an Instance started with `-noLogs` gets a note that script errors, `diag_log` output and Exec markers are not written to its RPT, and `exec` lookups say so instead of "not found".
 - Every Exec writes `[GLMCP] exec e<n> begin`/`end` markers to the RPT; `read_rpt` with `exec` returns only that Exec's lines, and `execute_sqf`'s description tells Claude to use it when a result is `"nil"` or unexpected.
-- A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the first error, its line and position, instead of returning `"nil"` or waiting for the timeout.
+- A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the Script errors the engine reported (line, position and message), instead of returning `"nil"` or waiting for the timeout.
+- Script errors an Exec survives (e.g. `[1, 2] select 5`) are listed after its `execute_sqf` result under `script errors:`, in source order, with repeats merged (`×N`) and at most 10 entries; the result itself is unchanged.
 
 ### Changed
 
