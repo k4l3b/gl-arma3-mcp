@@ -21,3 +21,11 @@ Spec: `.scratch/beta/issues/04-read-rpt-logs.md`, sections "Addon", "Extension" 
   - [ ] `pattern` and `lines` work on the live RPT;
   - [ ] a timed-out `spawn` gives the "no end marker" note;
   - [ ] Eden → preview → Eden keeps working and ids keep counting.
+
+## Comments
+
+### 2026-11-19
+
+Implemented in `c388a90`, merged `eb33d45` into `feat/beta-04-rpt` (PR #16). `.\check.ps1` and `.\build.ps1` pass. The begin marker is written before `compile` (in `spawn` Mode `compile` moved inside the spawned script), so syntax errors also fall between the markers. Pending: the user's manual check in Eden (all four items).
+
+`/code-review` (Standards + Spec) on `feat/beta-04-rpt`: no hard violations, no missing requirement. Fixed in `653f4b9` (merge of 97ec2ca..721f1d6): off-by-one in `read_tail` for a file exactly one byte over 8 MB; LF restored in `tests/log_file.rs`; `windows-sys` moved to workspace deps; Game client / Dedicated server wording; 8 MB/64 KB derived from constants; Exec marker sites cross-referenced; README `exec:` line wording; dropped needless `serde(default)` and an always-`Some` `Option`. Deliberately left: a shared filter struct for `GameClient::read_rpt` and moving RPT tests out of the Session seam (spec mandates testing at the Session seam; cheap to revisit).
