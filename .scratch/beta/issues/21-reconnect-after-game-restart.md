@@ -12,3 +12,7 @@ After Arma 3 is restarted while the MCP server keeps running, the first tool cal
 
 - A retry is safe for `info` and `read_rpt` (read-only). For `exec` it is safe only when the request was never written; if the write succeeded and the read failed, the game may have run the code, so retrying could run it twice.
 - An option: before sending, detect a closed socket (e.g. a non-blocking read that sees EOF/reset) and reconnect first; or retry once when the *write* fails.
+
+### 2026-11-19: done
+
+Landed through PR #19 (commits `492fd4b`, `82834aa`, `f886de3`, `48ac171`). Every Acceptance item passed: the mock tests, the changelog line, `check.ps1`, and the live restart check above. No `/code-review` was run on this branch. The backstop retry (mock tests only) and a Dedicated server restart stay unverified live; 15 (verify Dedicated server) can cover the latter.
