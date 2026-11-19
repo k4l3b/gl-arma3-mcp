@@ -5,3 +5,4 @@
 ## Consequences
 
 - Custom TLS and Internet-facing deployments are out of scope (see `docs/scope.md`).
+- The Token authenticates a Session once, at `hello`. Requests on an open Session are not re-authenticated: the Session is a single connection, and resending the secret on a plaintext stream adds no protection. Confidentiality comes from the tunnel (see `.scratch/beta/issues/02-token-on-every-request.md`).
