@@ -23,6 +23,7 @@ fn fake_instance() -> u16 {
                     Request::Info => Response::Info { info: Some(info()) },
                     Request::Exec { id, .. } => Response::Exec {
                         id,
+                        exec_id: Some("e1".into()),
                         ok: true,
                         result: Some("2".into()),
                         error: None,

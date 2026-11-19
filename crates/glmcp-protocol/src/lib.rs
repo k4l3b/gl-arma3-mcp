@@ -6,7 +6,7 @@ pub mod log;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// How the SQF code is executed in the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,10 +63,26 @@ pub enum Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
-    Hello { info: Option<GameInfo> },
-    Info { info: Option<GameInfo> },
-    Exec { id: u64, ok: bool, result: Option<String>, error: Option<String>, duration_ms: u64 },
-    Error { id: Option<u64>, message: String },
+    Hello {
+        info: Option<GameInfo>,
+    },
+    Info {
+        info: Option<GameInfo>,
+    },
+    /// `exec_id` is the Extension's internal Exec id (`e<n>`), absent when the Exec was refused
+    /// before one was assigned (e.g. "game not ready").
+    Exec {
+        id: u64,
+        exec_id: Option<String>,
+        ok: bool,
+        result: Option<String>,
+        error: Option<String>,
+        duration_ms: u64,
+    },
+    Error {
+        id: Option<u64>,
+        message: String,
+    },
 }
 
 /// Serializes a message as a single JSON line terminated by `\n`.
@@ -128,6 +144,7 @@ mod tests {
             Response::Info { info: Some(info()) },
             Response::Exec {
                 id: 2,
+                exec_id: Some("e42".into()),
                 ok: true,
                 result: Some("2".into()),
                 error: None,
@@ -135,6 +152,7 @@ mod tests {
             },
             Response::Exec {
                 id: 3,
+                exec_id: None,
                 ok: false,
                 result: None,
                 error: Some("timeout".into()),
@@ -146,6 +164,24 @@ mod tests {
         for r in responses {
             assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
         }
+    }
+
+    #[test]
+    fn exec_response_carries_the_internal_exec_id() {
+        let line = encode_line(&Response::Exec {
+            id: 1,
+            exec_id: Some("e42".into()),
+            ok: true,
+            result: Some("2".into()),
+            error: None,
+            duration_ms: 0,
+        });
+        assert!(line.contains("\"exec_id\":\"e42\""), "{line}");
+    }
+
+    #[test]
+    fn protocol_version_is_2() {
+        assert_eq!(PROTOCOL_VERSION, 2);
     }
 
     #[test]
