@@ -138,14 +138,14 @@ where
                     let _ = tx.send(resp);
                 });
             }
-            Ok(Request::Info) => {
-                let _ = tx.send(Response::Info { info: shared.info() });
+            Ok(Request::Info { id }) => {
+                let _ = tx.send(Response::Info { id, info: shared.info() });
             }
-            Ok(Request::ReadRpt { exec, pattern, lines }) => {
+            Ok(Request::ReadRpt { id, exec, pattern, lines }) => {
                 let (shared, tx, session) = (shared.clone(), tx.clone(), session.clone());
                 let filters = Filters { exec, pattern, lines };
                 tokio::spawn(async move {
-                    let _ = tx.send(read_rpt(&shared, &session, filters).await);
+                    let _ = tx.send(read_rpt(&shared, &session, id, filters).await);
                 });
             }
             Ok(Request::Hello { .. }) => {
@@ -247,7 +247,7 @@ async fn execute(
 
 /// Reads the RPT on a blocking task: the file can be large and the disk slow.
 /// Logged as metadata only: which filters were used and how much was returned, never RPT text.
-async fn read_rpt(shared: &Arc<Shared>, session: &str, filters: Filters) -> Response {
+async fn read_rpt(shared: &Arc<Shared>, session: &str, id: u64, filters: Filters) -> Response {
     let used = describe_filters(&filters);
     let facts = shared.facts.clone();
     let task = tokio::task::spawn_blocking(move || rpt::read_rpt(&facts, &filters));
@@ -259,11 +259,11 @@ async fn read_rpt(shared: &Arc<Shared>, session: &str, filters: Filters) -> Resp
                 let (bytes, file) = (r.text.len(), &r.file);
                 format!("session {session} read_rpt {used}: {bytes} bytes from {file}{truncated}")
             });
-            Response::Rpt { file: r.file, text: r.text, truncated: r.truncated, notes: r.notes }
+            Response::Rpt { id, file: r.file, text: r.text, truncated: r.truncated, notes: r.notes }
         }
         Err(message) => {
             shared.log.event(|| format!("session {session} read_rpt failed: {message}"));
-            Response::error(None, message)
+            Response::error(Some(id), message)
         }
     }
 }
@@ -763,8 +763,8 @@ mod tests {
         let (shared, link) = setup(None, Some(info(false, true)), None);
         let mut c = connect(&shared, &link);
         hello(&mut c, None).await;
-        c.send(&Request::Info).await;
-        assert_eq!(c.recv().await, Some(Response::Info { info: Some(info(false, true)) }));
+        c.send(&Request::Info { id: 9 }).await;
+        assert_eq!(c.recv().await, Some(Response::Info { id: 9, info: Some(info(false, true)) }));
     }
 
     mod read_rpt {
@@ -814,15 +814,18 @@ mod tests {
             let (shared, link) = shared_with(facts, Log::disabled());
             let mut c = connect(&shared, &link);
             hello(&mut c, None).await;
-            c.send(&Request::ReadRpt { exec: None, pattern: pattern.map(String::from), lines })
-                .await;
+            let req =
+                Request::ReadRpt { id: 1, exec: None, pattern: pattern.map(String::from), lines };
+            c.send(&req).await;
             c.recv().await.unwrap()
         }
 
         /// `(file, text, truncated, notes)` of an `Rpt` reply.
         fn rpt(resp: Response) -> (String, String, bool, Vec<String>) {
             match resp {
-                Response::Rpt { file, text, truncated, notes } => (file, text, truncated, notes),
+                Response::Rpt { id: 1, file, text, truncated, notes } => {
+                    (file, text, truncated, notes)
+                }
                 other => panic!("unexpected {other:?}"),
             }
         }
@@ -1138,6 +1141,7 @@ mod tests {
             let mut c = connect(&shared, &link);
             hello(&mut c, None).await;
             let req = |pattern: &str| Request::ReadRpt {
+                id: 1,
                 exec: None,
                 pattern: Some(pattern.into()),
                 lines: Some(5),
@@ -1163,7 +1167,9 @@ mod tests {
         async fn missing_folder_is_no_rpt_found_naming_the_folder() {
             let dir = tempfile::tempdir().unwrap();
             match read(facts(dir.path(), CLIENT_EXE), None, None).await {
-                Response::Error { message, .. } => {
+                Response::Error { id, message, .. } => {
+                    // A failed read answers its request, so the MCP server can route it.
+                    assert_eq!(id, Some(1));
                     let folder = dir.path().join("Arma 3").display().to_string();
                     assert!(message.contains(&folder), "{message}");
                 }
@@ -1197,6 +1203,7 @@ mod tests {
                 let mut c = connect(&shared, &link);
                 hello(&mut c, None).await;
                 c.send(&Request::ReadRpt {
+                    id: 1,
                     exec: Some(exec.into()),
                     pattern: pattern.map(String::from),
                     lines,
@@ -1310,7 +1317,7 @@ mod tests {
         hello(&mut c, None).await;
         c.writer.write_all(b"not json\n").await.unwrap();
         assert!(matches!(c.recv().await, Some(Response::Error { id: None, .. })));
-        c.send(&Request::Info).await;
-        assert!(matches!(c.recv().await, Some(Response::Info { .. })));
+        c.send(&Request::Info { id: 1 }).await;
+        assert!(matches!(c.recv().await, Some(Response::Info { id: 1, .. })));
     }
 }
