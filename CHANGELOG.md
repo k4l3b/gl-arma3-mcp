@@ -6,6 +6,8 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ## Unreleased
 
+## 0.1.0-rc.1 - 2026-11-20
+
 ### Added
 
 - MCP server: optional `--log-dir <path>` writes a log file (`glmcp_mcp_<date>_<time>_<pid>.log`) with Sessions, Execs and errors; never SQF code, results or the token.

@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "glmcp-arma3-extension"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "arma-rs",
  "chrono",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "glmcp-protocol"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "chrono",
  "serde",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "glmcp-server"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "chrono",
