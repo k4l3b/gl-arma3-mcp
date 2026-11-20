@@ -15,6 +15,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - Every Exec writes `[GLMCP] exec e<n> begin`/`end` markers to the RPT; `read_rpt` with `exec` returns only that Exec's lines, and `execute_sqf`'s description tells Claude to use it when a result is `"nil"` or unexpected.
 - A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the Script errors the engine reported (line, position and message), instead of returning `"nil"` or waiting for the timeout.
 - Script errors an Exec survives (e.g. `[1, 2] select 5`) are listed after its `execute_sqf` result under `script errors:`, in source order, with repeats merged (`×N`) and at most 10 entries; the result itself is unchanged.
+- README: what a Dedicated server needs (a running mission, BattlEye off) and the `ready` line to look for; a Game client that joins the server stops executing.
 
 ### Changed
 

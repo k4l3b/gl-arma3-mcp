@@ -105,11 +105,19 @@ claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance local=127.0.0.1
 
 ## Dedicated server
 
+The Extension only listens while a mission is running, so a server with nobody connected needs one that starts
+on its own: `persistent = 1;` and a `class Missions` entry in `server.cfg`, plus `-autoInit` on the command line
+(the setup checked by hand). BattlEye must be off (`BattlEye = 0;`): the Extension is not whitelisted. The server's `.rpt` (in its `-profiles=` folder) must show
+`[GLMCP] ready -> ["listening:9501",0,0]`.
+
 **Same PC:** launch `arma3server_x64.exe -mod=<path>\@glmcp` (listens on `9501`) and register both instances:
 
 ```powershell
 claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
 ```
+
+If the Game client then joins that server, the Game client stops executing (it is a client of a server other than
+itself); the `server` instance keeps working.
 
 **Another machine:** keep `bind = "127.0.0.1"` on the server, set a `token`, and use an SSH tunnel:
 
