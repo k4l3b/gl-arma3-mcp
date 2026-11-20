@@ -35,6 +35,9 @@ pub struct Shared {
     /// Whether the Addon registered the `ScriptError` EH; without it every Session is refused
     /// (ADR-0007). Assumed until an Addon reports otherwise.
     pub script_error_eh: AtomicBool,
+    /// The engine's text of the active Lingering throw, as the Addon last reported it
+    /// (ADR-0009). Kept across Game context changes: only a later canary clears it.
+    pub lingering_throw: RwLock<Option<String>>,
     /// Numbers Sessions in the log (`s0`, `s1`…).
     next_session: AtomicU64,
 }
@@ -48,12 +51,32 @@ impl Shared {
             log,
             facts: Arc::new(facts),
             script_error_eh: AtomicBool::new(true),
+            lingering_throw: RwLock::new(None),
             next_session: AtomicU64::new(0),
         }
     }
 
+    /// The Game context, with the Lingering throw if one is active.
     fn info(&self) -> Option<GameInfo> {
-        self.info.read().unwrap().clone()
+        let mut info = self.info.read().unwrap().clone()?;
+        info.lingering_throw = self.lingering_throw();
+        Some(info)
+    }
+
+    pub fn lingering_throw(&self) -> Option<String> {
+        self.lingering_throw.read().unwrap().clone()
+    }
+
+    /// Records what the Addon's canary found: the engine's text, or `None` once it survived.
+    pub fn set_lingering_throw(&self, text: Option<String>) {
+        let mut state = self.lingering_throw.write().unwrap();
+        if *state != text {
+            match &text {
+                Some(t) => self.log.event(|| format!("lingering throw active ({} bytes)", t.len())),
+                None => self.log.event(|| "lingering throw cleared".into()),
+            }
+        }
+        *state = text;
     }
 }
 
@@ -199,6 +222,7 @@ async fn execute(
                     error: None,
                     duration_ms,
                     script_errors,
+                    lingering_throw: shared.lingering_throw(),
                 },
                 Err(e) => Response::Exec {
                     id,
@@ -208,6 +232,7 @@ async fn execute(
                     error: Some(e),
                     duration_ms,
                     script_errors: Vec::new(),
+                    lingering_throw: shared.lingering_throw(),
                 },
             }
         };
@@ -368,6 +393,7 @@ mod tests {
             is_dedicated: false,
             is_multiplayer,
             is_3den: false,
+            lingering_throw: None,
         }
     }
 
@@ -765,6 +791,34 @@ mod tests {
         hello(&mut c, None).await;
         c.send(&Request::Info { id: 9 }).await;
         assert_eq!(c.recv().await, Some(Response::Info { id: 9, info: Some(info(false, true)) }));
+    }
+
+    #[tokio::test]
+    async fn exec_results_and_info_carry_an_active_lingering_throw() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|code| Some(code.to_string()))));
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        let lingering = |r: Response| match r {
+            Response::Exec { lingering_throw, .. } => lingering_throw,
+            Response::Info { info: Some(i), .. } => i.lingering_throw,
+            other => panic!("unexpected {other:?}"),
+        };
+        c.send(&exec(1, "1", 1000)).await;
+        assert_eq!(lingering(c.recv().await.unwrap()), None);
+
+        shared.set_lingering_throw(Some("\"LT\"".into()));
+        c.send(&exec(2, "1", 1000)).await;
+        assert_eq!(lingering(c.recv().await.unwrap()).as_deref(), Some("\"LT\""));
+        c.send(&Request::Info { id: 3 }).await;
+        assert_eq!(lingering(c.recv().await.unwrap()).as_deref(), Some("\"LT\""));
+        // A failed Exec carries it too: the warning often explains the failure.
+        c.send(&exec(4, "1", 1)).await;
+        assert_eq!(lingering(c.recv().await.unwrap()).as_deref(), Some("\"LT\""));
+
+        shared.set_lingering_throw(None);
+        c.send(&Request::Info { id: 5 }).await;
+        assert_eq!(lingering(c.recv().await.unwrap()), None);
     }
 
     mod read_rpt {

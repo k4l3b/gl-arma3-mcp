@@ -26,6 +26,8 @@ class CfgFunctions {
             class finishExec {};
             class onScriptError {};
             class checkAborted {};
+            class canary {};
+            class checkCanary {};
         };
     };
 };

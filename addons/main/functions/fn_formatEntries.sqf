@@ -4,6 +4,7 @@
  * position): the engine reports them when their scopes end, which reads as random. Lines of different
  * code (a nested `compile`, a function file) cannot be compared, so entries are grouped by their code
  * (file and source), groups in the order their first error fired, and sorted within each group.
+ * Entries of the active Lingering throw are left out (ADR-0009): recorded before a canary found it.
  * The firings past the cap of 10 entries are one last "... and N more" text.
  *
  * Arguments: [record from GLMCP_fnc_onScriptError]
@@ -23,6 +24,8 @@ private _order = [];
     if (_group < 0) then { _group = _codes pushBack _code; };
     _order pushBack [_group, _error select 2, _error select 3, _forEachIndex];
 } forEach _entries;
+private _lingering = (uiNamespace getVariable ["GLMCP_lingering", []]) param [0, []];
+_order = _order select { ((_entries select (_x select 3)) select 0) isNotEqualTo _lingering };
 _order sort true;
 private _texts = _order apply {
     private _entry = _entries select (_x select 3);

@@ -65,6 +65,11 @@ pub struct GameInfo {
     pub is_dedicated: bool,
     pub is_multiplayer: bool,
     pub is_3den: bool,
+    /// The engine's text of a Lingering throw breaking scheduled scripts, while one is active
+    /// (ADR-0009); it survives Game context changes. Optional on the wire, like
+    /// `script_errors`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lingering_throw: Option<String>,
 }
 
 impl GameInfo {
@@ -175,6 +180,9 @@ pub enum Response {
         duration_ms: u64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         script_errors: Vec<String>,
+        /// The engine's text of a Lingering throw active when the Exec finished (ADR-0009).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lingering_throw: Option<String>,
     },
     /// Reply to `ReadRpt`: the selected lines joined with `\n`. `file` is the RPT's file name,
     /// `truncated` says the size cap dropped earlier lines, `notes` are warnings for the reader.
@@ -257,6 +265,7 @@ mod tests {
             is_dedicated: false,
             is_multiplayer: false,
             is_3den: true,
+            lingering_throw: None,
         }
     }
 
@@ -305,6 +314,7 @@ mod tests {
                 error: None,
                 duration_ms: 3,
                 script_errors: vec![],
+                lingering_throw: None,
             },
             Response::Exec {
                 id: 3,
@@ -314,6 +324,7 @@ mod tests {
                 error: Some("timeout".into()),
                 duration_ms: 9,
                 script_errors: vec![],
+                lingering_throw: None,
             },
             Response::Rpt {
                 id: 5,
@@ -348,6 +359,7 @@ mod tests {
             error: None,
             duration_ms: 0,
             script_errors: vec![],
+            lingering_throw: None,
         });
         assert!(line.contains("\"exec_id\":\"e42\""), "{line}");
     }
@@ -362,6 +374,7 @@ mod tests {
             error: None,
             duration_ms: 0,
             script_errors: vec!["Script error at line 1: \"ñ\"\n  x\n  ^".into()],
+            lingering_throw: None,
         };
         assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
     }
@@ -377,6 +390,39 @@ mod tests {
         // And none on the wire when there are none, so an older MCP server sees the same line.
         let r = decode_line::<Response>(line).unwrap();
         assert!(!encode_line(&r).contains("script_errors"));
+    }
+
+    #[test]
+    fn lingering_throw_round_trips_and_is_optional_on_the_wire() {
+        let r = Response::Exec {
+            id: 1,
+            exec_id: Some("e1".into()),
+            ok: true,
+            result: Some("2".into()),
+            error: None,
+            duration_ms: 0,
+            script_errors: vec![],
+            lingering_throw: Some("\"LT ñ\"".into()),
+        };
+        assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
+        let i = Response::Info {
+            id: 2,
+            info: Some(GameInfo { lingering_throw: Some("x".into()), ..info() }),
+        };
+        assert_eq!(decode_line::<Response>(&encode_line(&i)).unwrap(), i);
+
+        // From an Extension before the field: absent means none, and none is never written.
+        let line = "{\"type\":\"exec\",\"id\":1,\"exec_id\":\"e1\",\"ok\":true,\"result\":\"2\",\"error\":null,\"duration_ms\":0}";
+        match decode_line::<Response>(line).unwrap() {
+            Response::Exec { lingering_throw, .. } => assert_eq!(lingering_throw, None),
+            other => panic!("unexpected {other:?}"),
+        }
+        let old = encode_line(&Response::Info { id: 2, info: Some(info()) });
+        assert!(!old.contains("lingering_throw"), "{old}");
+        assert_eq!(
+            decode_line::<Response>(&old).unwrap(),
+            Response::Info { id: 2, info: Some(info()) }
+        );
     }
 
     #[test]
