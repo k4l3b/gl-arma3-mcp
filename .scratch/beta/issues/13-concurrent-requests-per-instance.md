@@ -45,3 +45,11 @@ The Extension already handles many Execs concurrently and the protocol already c
 - The spawn (`e0`) returned `"slept 20 s"` at 20.1 s (20029 ms).
 
 `uiSleep` was used instead of `sleep` so Eden's simulation state couldn't affect the timing.
+
+**2026-11-20, code review (`/code-review main`) follow-ups.**
+- Fixed: a retry is now limited to one. Under concurrency, a retry could land on a Session another request had just opened (`reused = true`) and retry again.
+- Fixed: `send` checks again that the Session is still open after taking the write lock. It could close during that wait, and the line was then written anyway.
+- Fixed: a reply whose caller timed out at the moment it was handed over is now logged as a late reply instead of dropped silently.
+- Added tests: a pending `info` retried on a new Session after Session loss, and the late-reply log line in `a_timeout_keeps_the_session`. There is no test for the one-retry limit: a test that doesn't use a scheduling hook can't hit the window, and one that ignored it passed with the limit removed.
+- Glossary wording fixed in `CHANGELOG.md` (`get_game_info` and `read_rpt` are not Execs) and in `client.rs` comments.
+- Left as is: decision 6's "clears the Session slot" happens on the next `open_session` instead of at once (nobody outside can tell, since `is_connected` checks the closed flag). A tool call cancelled in the middle of a write can leave half a line that breaks the other pending requests. That could also happen before this change, and fixing it needs a design change (writing from a spawned task), so it is out of scope. The review's smell notes (repeated matches over request kinds, `close(String, fn)` pair, names `what`/`Shared`/`Kind`) are left for later.

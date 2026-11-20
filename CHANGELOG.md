@@ -27,7 +27,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ### Fixed
 
-- `get_game_info`, `read_rpt` and other Execs no longer wait behind a long-running Exec on the same Instance; a timed-out Exec no longer closes the Session; `list_instances` asks all Instances at once, so an unreachable one no longer delays the others.
+- Requests such as `get_game_info`, `read_rpt` or another Exec no longer wait behind a long-running Exec on the same Instance; a timed-out Exec no longer closes the Session; `list_instances` asks all Instances at once, so an unreachable one no longer delays the others.
 - An uncaught `throw` fails the Exec right away with the thrown value, instead of waiting for the timeout; in `spawn` Mode it no longer leaves the game re-reporting the throw and breaking later scheduled Execs until the mission is reloaded. An Exec that stops without any reported Script error also fails right away.
 - An `execute_sqf` result with a character past U+FFFF (e.g. an emoji) at a 1984-character boundary no longer comes back with `��` in its place.
 - The first call after restarting Arma 3 no longer fails with a reset connection.
