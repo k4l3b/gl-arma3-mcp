@@ -1,6 +1,6 @@
 # A lingering throw breaks scheduled Execs
 
-Status: ready-for-agent
+Status: done
 
 An uncaught `throw` in a scheduled script puts the engine's scheduler into a broken state until the mission is reloaded. Every later scheduled script keeps re-reporting the same "unhandled exception", many times per frame, and those reports can kill unrelated `spawn` Execs or lose their results. 23 stops an Exec's own throws from causing this, but a throw in a script the user's code `spawn`s (or any other mod's script) still can. Decide whether the Addon should detect the broken state and tell Claude, and how.
 
@@ -117,3 +117,15 @@ Run by Claude over the live link, the user's heavily modded configuration (about
 - An explicit canary (e4) survived; `get_game_info` showed no warning throughout.
 - Passed: no false warning. Not shown: an empty-stack firing that is not a throw (a false alarm through the EH trigger); the canary's survival covers what it would cost.
 - Probe EH removed; the preview was left running, with no Lingering throw.
+
+### 2026-11-20 (Dedicated server)
+
+Run by Claude over the live link: `arma3server_x64.exe` 2.22.154089 started by TADST (`-autoInit`, `persistent`), Mod copy `@gl-arma3-mcp-server` on build f7cf0d5, mission `gl-arma3-mcp-playground` on VR. Exec ids e0–e7 on `server` (one server launch).
+
+- `[] spawn { throw "LT24 server ñ" }` (e1). The `call` Exec 16 ms later (e2) did not have it yet, because the throw fires on the server's next frame. The RPT logs `lingering throw active` between e2 and e3, from the empty-stack trigger.
+- The next `spawn` Exec with a taken `exitWith` (e3) failed fast with the warning. A `spawn` Exec without one (e4) returned `[10,20]` with the warning. `get_game_info` showed it. English engine text, `ñ` intact. Passed.
+- **`"END1" call BIS_fnc_endMissionServer` (e5) did nothing while it lingered**: no context change, and the re-reports kept coming. The function's scheduled code is probably killed by the Lingering throw itself.
+- `endMission "END1"` (e6, unscheduled) ended the mission, and the persistent server restarted it. `ready` was followed by `[GLMCP] lingering throw cleared`, from the init canary. After that, a `spawn` Exec with a taken `exitWith` returned (e7). Passed: restarting the mission clears it on a Dedicated server.
+- Follow-up worth considering: the warning says "restarting the mission", but the usual `BIS_fnc_endMissionServer` does not work while a Lingering throw is active; `endMission` does.
+
+Every `## Checks` item has passed: `check.ps1`, `build.ps1`, the Eden check (6 steps), the heavily modded preview, and the Dedicated server. Never exercised: two throws lingering at once, and the finish-path `checkCanary` being the one to find the throw.
