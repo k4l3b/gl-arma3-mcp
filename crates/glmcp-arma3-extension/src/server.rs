@@ -1,12 +1,13 @@
 //! TCP listener and per-connection session handling.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use glmcp_protocol::{
-    ExecMode, GameInfo, PROTOCOL_VERSION, Request, Response, decode_line, encode_line,
+    ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request, Response,
+    decode_line, encode_line,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -31,6 +32,9 @@ pub struct Shared {
     pub log: Log,
     /// Where this process's RPT is (`read_rpt`).
     pub facts: Arc<ProcessFacts>,
+    /// Whether the Addon registered the `ScriptError` EH; without it every Session is refused
+    /// (ADR-0007). Assumed until an Addon reports otherwise.
+    pub script_error_eh: AtomicBool,
     /// Numbers Sessions in the log (`s0`, `s1`…).
     next_session: AtomicU64,
 }
@@ -43,6 +47,7 @@ impl Shared {
             token,
             log,
             facts: Arc::new(facts),
+            script_error_eh: AtomicBool::new(true),
             next_session: AtomicU64::new(0),
         }
     }
@@ -50,6 +55,34 @@ impl Shared {
     fn info(&self) -> Option<GameInfo> {
         self.info.read().unwrap().clone()
     }
+}
+
+/// The reply to a Session's first line: `Hello`, or the refusal that closes it. A refusal for the
+/// Protocol version or the game names this side's versions (ADR-0008); "unauthorized" names
+/// nothing.
+fn greet(hello: Option<Request>, shared: &Shared) -> Response {
+    let Some(Request::Hello { protocol, token }) = hello else {
+        return Response::error(None, "expected hello");
+    };
+    if protocol != PROTOCOL_VERSION {
+        return Response::refusal(format!(
+            "{PROTOCOL_MISMATCH}: Mod {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}, \
+             the MCP server sent {protocol}"
+        ));
+    }
+    if let Some(expected) = &shared.token
+        && token.as_deref() != Some(expected.as_str())
+    {
+        return Response::error(None, "unauthorized");
+    }
+    if !shared.script_error_eh.load(Ordering::Relaxed) {
+        let game = shared.info().map_or_else(|| "this Arma 3".into(), |i| i.game_version_text());
+        return Response::refusal(format!(
+            "game too old: {game} lacks the ScriptError event handler that Mod \
+             {PRODUCT_VERSION} needs: update Arma 3"
+        ));
+    }
+    Response::Hello { info: shared.info() }
 }
 
 /// Serves one client connection until it closes.
@@ -66,26 +99,16 @@ where
         Ok(Ok(Some(line))) => decode_line::<Request>(&line).ok(),
         _ => None,
     };
-    let reject = match hello {
-        Some(Request::Hello { protocol, .. }) if protocol != PROTOCOL_VERSION => {
-            Some("protocol mismatch")
-        }
-        Some(Request::Hello { token, .. }) => match &shared.token {
-            Some(expected) if token.as_deref() != Some(expected.as_str()) => Some("unauthorized"),
-            _ => None,
-        },
-        _ => Some("expected hello"),
-    };
-    let first = match reject {
-        Some(message) => Response::Error { id: None, message: message.into() },
-        None => Response::Hello { info: shared.info() },
-    };
-    match reject {
+    let first = greet(hello, &shared);
+    match &first {
         // Never log the token itself.
-        Some(reason) => shared.log.event(|| format!("session {session} refused: {reason}")),
-        None => shared.log.event(|| format!("session {session} opened")),
+        Response::Error { message, .. } => {
+            shared.log.event(|| format!("session {session} refused: {message}"))
+        }
+        _ => shared.log.event(|| format!("session {session} opened")),
     }
-    if writer.write_all(encode_line(&first).as_bytes()).await.is_err() || reject.is_some() {
+    let refused = matches!(first, Response::Error { .. });
+    if writer.write_all(encode_line(&first).as_bytes()).await.is_err() || refused {
         let _ = writer.shutdown().await;
         return;
     }
@@ -126,11 +149,10 @@ where
                 });
             }
             Ok(Request::Hello { .. }) => {
-                let _ = tx.send(Response::Error { id: None, message: "already greeted".into() });
+                let _ = tx.send(Response::error(None, "already greeted"));
             }
             Err(e) => {
-                let _ =
-                    tx.send(Response::Error { id: None, message: format!("invalid request: {e}") });
+                let _ = tx.send(Response::error(None, format!("invalid request: {e}")));
             }
         }
     }
@@ -241,7 +263,7 @@ async fn read_rpt(shared: &Arc<Shared>, session: &str, filters: Filters) -> Resp
         }
         Err(message) => {
             shared.log.event(|| format!("session {session} read_rpt failed: {message}"));
-            Response::Error { id: None, message }
+            Response::error(None, message)
         }
     }
 }
@@ -293,7 +315,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use glmcp_protocol::{
-        ExecMode, GameInfo, PROTOCOL_VERSION, Request, Response, decode_line, encode_line,
+        ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request,
+        Response, decode_line, encode_line,
     };
     use tokio::io::{
         AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
@@ -335,7 +358,10 @@ mod tests {
 
     fn info(is_multiplayer: bool, is_server: bool) -> GameInfo {
         GameInfo {
-            product_version: "v".into(),
+            game_version:
+                "[\"Arma 3\",\"Arma3\",222,154089,\"Stable\",true,\"Windows\",\"x64\",\"\"]".into(),
+            product_version: PRODUCT_VERSION.into(),
+            addon_version: Some("0.0.0.0".into()),
             mission: "m".into(),
             world: "w".into(),
             is_server,
@@ -499,10 +525,7 @@ mod tests {
     async fn wrong_token_unauthorized_and_closes() {
         let (shared, link) = setup(Some("secret"), None, None);
         let mut c = connect(&shared, &link);
-        assert_eq!(
-            hello(&mut c, Some("bad")).await,
-            Some(Response::Error { id: None, message: "unauthorized".into() })
-        );
+        assert_eq!(hello(&mut c, Some("bad")).await, Some(Response::error(None, "unauthorized")));
         assert_eq!(c.recv().await, None);
     }
 
@@ -514,26 +537,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protocol_mismatch_closes() {
+    async fn protocol_mismatch_names_both_sides_and_closes() {
         let (shared, link) = setup(None, None, None);
         let mut c = connect(&shared, &link);
         c.send(&Request::Hello { protocol: 999, token: None }).await;
         assert_eq!(
             c.recv().await,
-            Some(Response::Error { id: None, message: "protocol mismatch".into() })
+            Some(Response::refusal(format!(
+                "protocol mismatch: Mod {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}, \
+                 the MCP server sent 999"
+            )))
         );
         assert_eq!(c.recv().await, None);
     }
 
     #[tokio::test]
-    async fn protocol_1_is_refused() {
+    async fn protocol_2_is_refused() {
         let (shared, link) = setup(None, None, None);
         let mut c = connect(&shared, &link);
-        c.send(&Request::Hello { protocol: 1, token: None }).await;
+        c.send(&Request::Hello { protocol: 2, token: None }).await;
+        match c.recv().await {
+            Some(Response::Error { message, protocol, .. }) => {
+                assert!(message.starts_with(PROTOCOL_MISMATCH), "{message}");
+                assert_eq!(protocol, Some(PROTOCOL_VERSION));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn without_the_script_error_eh_every_session_is_refused() {
+        let (shared, link) = setup(None, Some(info(false, true)), None);
+        shared.script_error_eh.store(false, Ordering::Relaxed);
+        let mut c = connect(&shared, &link);
         assert_eq!(
-            c.recv().await,
-            Some(Response::Error { id: None, message: "protocol mismatch".into() })
+            hello(&mut c, None).await,
+            Some(Response::refusal(format!(
+                "game too old: Arma 3 2.22.154089 (Stable, Windows x64) lacks the ScriptError \
+                 event handler that Mod {PRODUCT_VERSION} needs: update Arma 3"
+            )))
         );
+        assert_eq!(c.recv().await, None);
+    }
+
+    #[tokio::test]
+    async fn unauthorized_names_no_versions() {
+        let (shared, link) = setup(Some("secret"), None, None);
+        shared.script_error_eh.store(false, Ordering::Relaxed);
+        let mut c = connect(&shared, &link);
+        assert_eq!(hello(&mut c, None).await, Some(Response::error(None, "unauthorized")));
     }
 
     #[tokio::test]

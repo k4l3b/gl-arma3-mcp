@@ -48,7 +48,9 @@ fn fake_instance() -> u16 {
 
 fn info() -> GameInfo {
     GameInfo {
-        product_version: "[\"Arma 3\"]".into(),
+        game_version: "[\"Arma 3\"]".into(),
+        product_version: "0.0.0".into(),
+        addon_version: None,
         mission: "test".into(),
         world: "VR".into(),
         is_server: true,

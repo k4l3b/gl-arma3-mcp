@@ -4,7 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use glmcp_protocol::{ExecMode, GameInfo, Request, Response, decode_line, encode_line};
+use glmcp_protocol::{
+    ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_VERSION, Request, Response, decode_line,
+    encode_line,
+};
 use glmcp_server::client::{ClientError, GameClient};
 use glmcp_server::instances::InstanceSpec;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -21,7 +24,10 @@ pub struct MockGame {
 
 pub fn game_info() -> GameInfo {
     GameInfo {
-        product_version: "[\"Arma 3\"]".into(),
+        game_version: "[\"Arma 3\",\"Arma3\",222,154089,\"Stable\",true,\"Windows\",\"x64\",\"\"]"
+            .into(),
+        product_version: PRODUCT_VERSION.into(),
+        addon_version: Some(format!("{PRODUCT_VERSION}.0")),
         mission: "test".into(),
         world: "VR".into(),
         is_server: true,
@@ -32,14 +38,14 @@ pub fn game_info() -> GameInfo {
 }
 
 impl MockGame {
-    pub async fn start(port: u16, reject: Option<&'static str>, handler: Handler) -> MockGame {
+    pub async fn start(port: u16, reject: Option<Response>, handler: Handler) -> MockGame {
         Self::start_with_script_errors(port, reject, handler, vec![]).await
     }
 
     /// Like `start`, but every `ok` Exec also reports `script_errors` as survived.
     pub async fn start_with_script_errors(
         port: u16,
-        reject: Option<&'static str>,
+        reject: Option<Response>,
         handler: Handler,
         script_errors: Vec<String>,
     ) -> MockGame {
@@ -52,8 +58,8 @@ impl MockGame {
                 let mut lines = BufReader::new(r).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let resp = match decode_line::<Request>(&line).unwrap() {
-                        Request::Hello { .. } => match reject {
-                            Some(m) => Response::Error { id: None, message: m.into() },
+                        Request::Hello { .. } => match reject.clone() {
+                            Some(refusal) => refusal,
                             None => Response::Hello { info: Some(game_info()) },
                         },
                         Request::Info => Response::Info { info: Some(game_info()) },
@@ -100,7 +106,7 @@ const RPT_FILE: &str = "Arma3_x64_2026-11-19_10-00-00.rpt";
 /// `truncated`, and there is always one note.
 fn read_rpt_reply(exec: Option<String>, pattern: Option<String>, lines: Option<u32>) -> Response {
     if pattern.as_deref() == Some("missing") {
-        return Response::Error { id: None, message: NO_RPT.into() };
+        return Response::error(None, NO_RPT);
     }
     let exec = exec.map(|e| format!("exec={e:?}\n")).unwrap_or_default();
     Response::Rpt {
@@ -298,10 +304,61 @@ async fn info_is_retried_on_a_new_session() {
 
 #[tokio::test]
 async fn unauthorized_maps_to_remote_error() {
-    let game = MockGame::start(0, Some("unauthorized"), answer("")).await;
+    let game = MockGame::start(0, Some(Response::error(None, "unauthorized")), answer("")).await;
     let r = client(game.port).exec("x".into(), ExecMode::Call, 1000).await;
     assert!(matches!(r, Err(ClientError::Remote(ref m)) if m == "unauthorized"), "{r:?}");
     game.stop().await;
+}
+
+/// The refused `hello` of an Extension at `protocol` (`None`: one from before protocol 3).
+async fn refused_for_protocol(protocol: Option<u32>) -> String {
+    let refusal = match protocol {
+        Some(p) => Response::Error {
+            id: None,
+            message: format!(
+                "protocol mismatch: Mod 9.9.9 speaks protocol {p}, the MCP server sent 3"
+            ),
+            protocol: Some(p),
+            product_version: Some("9.9.9".into()),
+        },
+        None => Response::error(None, "protocol mismatch"),
+    };
+    let game = MockGame::start(0, Some(refusal), answer("")).await;
+    let r = client(game.port).info().await;
+    game.stop().await;
+    match r {
+        Err(ClientError::Remote(m)) => m,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_older_mod_is_named_with_what_to_update() {
+    let m = refused_for_protocol(Some(PROTOCOL_VERSION - 1)).await;
+    assert_eq!(
+        m,
+        format!(
+            "the game runs Mod 9.9.9 (protocol {}); this MCP server {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}: update the Mod (Steam Workshop)",
+            PROTOCOL_VERSION - 1
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_newer_mod_asks_to_update_the_mcp_server() {
+    let m = refused_for_protocol(Some(PROTOCOL_VERSION + 1)).await;
+    assert!(
+        m.starts_with(&format!("the game runs Mod 9.9.9 (protocol {})", PROTOCOL_VERSION + 1)),
+        "{m}"
+    );
+    assert!(m.ends_with(": update the MCP server"), "{m}");
+}
+
+#[tokio::test]
+async fn a_protocol_2_extension_is_an_older_mod() {
+    let m = refused_for_protocol(None).await;
+    assert!(m.starts_with("the game runs an older Mod (protocol 2 or earlier)"), "{m}");
+    assert!(m.ends_with(": update the Mod (Steam Workshop)"), "{m}");
 }
 
 #[tokio::test]
@@ -529,6 +586,11 @@ mod tools {
         let info =
             text(&s.get_game_info(Parameters(InstanceParams { instance: None })).await.unwrap());
         assert!(info.contains("\"world\": \"VR\""), "{info}");
+        assert!(info.contains("\"game\": \"Arma 3 2.22.154089 (Stable, Windows x64)\""), "{info}");
+        assert!(info.contains(&format!("\"mod_version\": \"{PRODUCT_VERSION}\"")), "{info}");
+        assert!(info.contains(&format!("\"mcp_server_version\": \"{PRODUCT_VERSION}\"")), "{info}");
+        assert!(!info.contains("warning"), "{info}");
+        assert!(list.contains("\"game\": \"Arma 3 2.22.154089"), "{list}");
         game.stop().await;
     }
 }

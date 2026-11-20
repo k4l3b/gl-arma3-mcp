@@ -16,10 +16,14 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - A Script error that stops an Exec (a syntax error, or a runtime error that aborts the script) fails it right away with the Script errors the engine reported (line, position and message), instead of returning `"nil"` or waiting for the timeout.
 - Script errors an Exec survives (e.g. `[1, 2] select 5`) are listed after its `execute_sqf` result under `script errors:`, in source order, with repeats merged (`×N`) and at most 10 entries; the result itself is unchanged.
 - README: what a Dedicated server needs (a running mission, BattlEye off) and the `ready` line to look for; a Game client that joins the server stops executing.
+- `get_game_info` and `list_instances` show the Arma 3 version in words (`game`, e.g. `Arma 3 2.22.154089 (Stable, Windows x64)`), the Mod's version (`mod_version`) and the MCP server's (`mcp_server_version`).
+- An Addon that does not match its `glmcp_x64.dll` (a half-finished update, files copied by hand) is reported: a `WARNING` line in the RPT and a `warning` in `get_game_info`; the bridge keeps working.
+- The RPT's `CallExtension loaded: glmcp` line shows the Mod's version instead of `[0.0.0]`.
 
 ### Changed
 
-- Protocol version 2: an MCP server and an Extension from different versions refuse each other at `hello`; update both together.
+- Protocol version 3. An MCP server and a Mod that speak different protocol versions still refuse each other, but the error now says which one to update, e.g. `the game runs Mod 0.1.0 (protocol 2); this MCP server 0.2.0 speaks protocol 3: update the Mod (Steam Workshop)`.
+- Arma 3 2.22 or later is required (was 2.18). An Arma 3 without the `ScriptError` event handler is refused with `game too old` instead of running Execs whose Script errors come back as `"nil"`.
 
 ### Fixed
 
