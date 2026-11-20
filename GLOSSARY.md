@@ -66,6 +66,10 @@ How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may sus
 An error the engine reports while compiling or running an Exec's SQF. It fails the Exec only when it stops the code (a syntax error, a runtime error that aborts the script, or an uncaught `throw`); errors the code survives are reported with the result.
 _Avoid_: SQF error, exception, crash
 
+**Lingering throw**:
+An uncaught `throw` in a scheduled script that the engine keeps re-reporting afterwards, breaking every later scheduled script (on the Instance, not just the mission) until a new mission starts.
+_Avoid_: poisoned scheduler, broken scheduler
+
 **Exec marker**:
 A pair of RPT lines the Addon writes just before and just after an Exec runs, carrying its id, so the RPT lines an Exec produced can be found.
 _Avoid_: tag, mark, delimiter
