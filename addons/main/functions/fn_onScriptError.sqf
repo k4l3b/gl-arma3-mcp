@@ -21,9 +21,25 @@
  * failing `compile` inside the user's code shows as one entry x2.
  * error is [errorText, sourceFile, lineNumber, errorPos, content].
  *
+ * Lingering throws (ADR-0009): an empty stack is the original firing of a spawned uncaught throw (or an
+ * object EH error), so it starts a canary (GLMCP_fnc_canary); a false alarm costs one tiny script. A
+ * firing with the canary's frame teaches the Lingering throw's key and text. Re-reports of the active
+ * Lingering throw are dropped: the thrown text shows once, in the warning.
+ *
  * Arguments: [errorText, sourceFile, lineNumber, errorPos, content, stackTrace]
  */
 params ["_text", "_file", "_line", "_pos", "_content", "_stack"];
+
+private _key = [_line, _pos, _text, _file];
+if (_stack isEqualTo []) exitWith { call GLMCP_fnc_canary; };
+if (_key isEqualTo ((uiNamespace getVariable ["GLMCP_lingering", []]) param [0, []])) exitWith {};
+if (!isNil "GLMCP_canary" && {(GLMCP_canary select 2) isEqualTo []}) then {
+    private _i = _stack findIf {
+        private _locals = _x param [3, createHashMap];
+        _locals isEqualType createHashMap && {"_glmcp_canary" in _locals}
+    };
+    if (_i >= 0) then { (GLMCP_canary select 2) append [_key, _text]; };
+};
 
 // stackTrace is ordered outermost first (fn_init, fn_exec, then the user's code), so the last
 // match is the innermost frame.
@@ -41,7 +57,6 @@ if (_id == "" || {!(_id in GLMCP_handles)}) exitWith {};
 private _record = GLMCP_errors getOrDefault [_id, [[], 0, []], true];
 _record params ["_entries", "_more"];
 private _error = [_text, _file, _line, _pos, _content];
-private _key = [_line, _pos, _text, _file];
 private _i = _entries findIf { (_x select 0) isEqualTo _key };
 if (_i >= 0) then {
     private _entry = _entries select _i;

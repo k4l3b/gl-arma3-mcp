@@ -68,6 +68,8 @@ pub struct ExecReply {
     pub duration_ms: u64,
     /// Script errors an `ok` Exec survived, one formatted entry each.
     pub script_errors: Vec<String>,
+    /// The engine's text of a Lingering throw active when the Exec finished (ADR-0009).
+    pub lingering_throw: Option<String>,
 }
 
 /// The selected lines of an Instance's RPT.
@@ -396,8 +398,23 @@ impl GameClient {
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
         let result = match self.request(&req, wait).await {
             Ok(Response::Exec {
-                exec_id, ok, result, error, duration_ms, script_errors, ..
-            }) => Ok(ExecReply { exec_id, ok, result, error, duration_ms, script_errors }),
+                exec_id,
+                ok,
+                result,
+                error,
+                duration_ms,
+                script_errors,
+                lingering_throw,
+                ..
+            }) => Ok(ExecReply {
+                exec_id,
+                ok,
+                result,
+                error,
+                duration_ms,
+                script_errors,
+                lingering_throw,
+            }),
             Ok(other) => Err(Failure::Request(unexpected(&other))),
             Err(f) => Err(f),
         };

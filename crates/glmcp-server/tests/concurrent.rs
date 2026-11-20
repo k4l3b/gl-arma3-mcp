@@ -112,6 +112,7 @@ fn info() -> GameInfo {
         is_dedicated: false,
         is_multiplayer: false,
         is_3den: false,
+        lingering_throw: None,
     }
 }
 
@@ -134,6 +135,7 @@ fn reply(req: &Request) -> String {
             error: None,
             duration_ms: 1,
             script_errors: vec![],
+            lingering_throw: None,
         },
         Request::Hello { .. } => unreachable!(),
     })

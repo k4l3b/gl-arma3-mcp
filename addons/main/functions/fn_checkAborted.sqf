@@ -9,6 +9,9 @@
  * Usually the abort recorded a Script error; when nothing was recorded (an abort the engine did not
  * report, beta 23) the Exec still fails here instead of waiting for its timeout.
  */
+// First: an Exec failed below must already carry a Lingering throw the canary found (ADR-0009).
+call GLMCP_fnc_checkCanary;
+
 if (count GLMCP_handles == 0 && {count GLMCP_errors == 0}) exitWith {};
 
 // Cancelled after a survived error (a finished Exec deletes its own record): nothing to report.
