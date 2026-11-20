@@ -27,3 +27,11 @@ Live check: Arma 3 `2.22.154089`, branch Stable; `productVersion` returns 9 elem
 10. Glossary: **Product version**, **Protocol version**, **Game version** added.
 
 Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_game_info` output, an Addon/Extension mismatch (hand-edited PBO version), and a protocol mismatch against an older MCP server build.
+
+## Comments
+
+**2026-11-19, Eden check (Arma 3 2.22.154089, Eden), part 1, old protocol-2 MCP server against the new Mod:**
+
+- `get_game_info` failed with `rejected by game: protocol mismatch: Mod 0.1.0 speaks protocol 3, the MCP server sent 2`: an older MCP server reads the new refusal (ADR-0008).
+- RPT: `glmcp_main.pbo - 0.1.0.0` and `[GLMCP] ready -> ["listening:9500",0,0]`, no `addon-mismatch`: the Addon's `allAddonsInfo` version matched the Extension.
+- RPT still showed `CallExtension loaded: glmcp (...) [0.0.0]` despite the Windows version resource: Arma prints `RVExtensionVersion`, which arma-rs fills from `Extension::build().version(..)`. Fixed that way; `build.rs`/`winresource` dropped (decision 8 met differently).
