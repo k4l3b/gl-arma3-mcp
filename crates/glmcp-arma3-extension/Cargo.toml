@@ -20,6 +20,3 @@ windows-sys.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-
-[build-dependencies]
-winresource.workspace = true

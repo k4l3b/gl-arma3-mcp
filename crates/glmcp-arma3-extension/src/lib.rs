@@ -53,6 +53,8 @@ fn init() -> Extension {
 
 pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
     Extension::build()
+        // Printed by Arma on the RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line.
+        .version(PRODUCT_VERSION.into())
         .command("version", version)
         .command("addon", addon)
         .command("ready", ready)
@@ -490,6 +492,11 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn arma_sees_the_product_version() {
+        assert_eq!(build_extension(None).version(), PRODUCT_VERSION);
     }
 
     #[test]
