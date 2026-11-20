@@ -1,15 +1,68 @@
-# Uncaught `throw` in a spawned script breaks scheduled Execs
+# A lingering throw breaks scheduled Execs
 
-Status: needs-triage
+Status: ready-for-agent
 
 An uncaught `throw` in a scheduled script puts the engine's scheduler into a broken state until the mission is reloaded. Every later scheduled script keeps re-reporting the same "unhandled exception", many times per frame, and those reports can kill unrelated `spawn` Execs or lose their results. 23 stops an Exec's own throws from causing this, but a throw in a script the user's code `spawn`s (or any other mod's script) still can. Decide whether the Addon should detect the broken state and tell Claude, and how.
 
+## Agreed design (2026-11-20, grilling session)
+
+Term: **Lingering throw** (GLOSSARY). Facts from the spike in `## Comments`.
+
+- **Scope** (Q1, Q2): in scope. Protect Execs and tell Claude. On a heavily modded Instance (mostly in preview), background Script errors from other mods are normal and must never trigger the warning.
+- **Detection by a canary** (Q6): a tiny scheduled script, `call { if (true) exitWith {} }` then set a flag. If it is `scriptDone` and the flag is unset, a lingering throw is active; if it is not done yet, the state is unknown, not broken. No localized text is matched. The canary's own re-report firing carries the canary's stack, so the EH learns the lingering throw's key (text, file, line, pos) and text from it.
+- **When it runs** (Q10): when a `spawn` Exec starts, on any ScriptError firing with an empty stack (a hint; a false alarm costs one tiny script), and once after `fn_init`. The state ends only when a later canary survives, **never on a Game context change** (preview → Eden kept it). The Addon pushes each change to the Extension with a new command.
+- **Protect our result path** (Q7): in `spawn` Mode, the work of `GLMCP_fnc_finishExec` (end marker, `script_error`, `result`) runs inside `isNil { … }`, so it is unscheduled and immune. The user's code still dies at its first taken `exitWith`; `checkAborted` fails it fast, and the warning explains why.
+- **Re-reports** (Q8): firings matching the lingering throw's key are dropped from Exec records (no `×N unhandled exception` among survived errors or as an abort cause). The thrown text appears once, in the warning.
+- **What Claude sees** (Q3, Q9): while the state is active, every Exec result (both Modes) and `get_game_info` carry:
+  ```
+  warning: a lingering throw is breaking scheduled scripts: <engine text, passed through>
+    Any taken exitWith/breakOut silently ends a spawned script (spawn Mode Execs included).
+    Clear it by starting a preview from Eden, or by restarting the mission; returning to Eden from a preview keeps it.
+  ```
+- **No refusal** (Q11): `spawn` Execs still run while it is active.
+- **Wire** (Q12): an optional `lingering_throw` field (the engine's text) in `GameInfo` and in the Exec response, `serde(default)`. No Protocol version bump (ADR-0008 freezes only the handshake).
+- **Docs** (Q13, Q16), written with the implementation:
+  - New ADR-0009 "Lingering throws are detected with a canary script" (canary rather than passive detection, the state survives Game context changes, `isNil` around the finish path), plus a one-line pointer from ADR-0007's beta 23 note.
+  - `execute_sqf` description: replace 23's sentence with "an uncaught `throw` in a script your code `spawn`s can't be caught for you; while it lingers, results carry a `warning:`, and any spawned script ends silently at its first taken `exitWith`/`breakOut`. Wrap spawned code in `try`."
+  - CHANGELOG line.
+
+## Checks
+
+- `check.ps1`: protocol round trip of `lingering_throw`, the `serde(default)` case, the MCP server rendering the warning (Exec results and `get_game_info`).
+- `build.ps1` (HEMTT linter).
+- Eden check by Claude over the live link, Arma relaunched on the build:
+  1. A spawned throw → the next Exec of each Mode carries the warning.
+  2. A `spawn` Exec with no `exitWith` returns its result (the e5 case).
+  3. A `spawn` Exec with a taken `exitWith` fails fast, with the warning.
+  4. Re-reports stay out of `script errors:`.
+  5. `get_game_info` shows the state.
+  6. Eden → preview clears the warning; preview → Eden keeps it.
+- The user's heavily modded preview: no false warning from background noise.
+- Dedicated server (Q17; setup from 15): a spawned throw on the server, the warning on the next Exec, and whether ending and restarting the mission clears it.
+
 ## Notes
 
-- Evidence: spike in 23 (e3–e20). After one spawned `throw "B"`, the ScriptError EH fired ~20 times with an empty stack while an unrelated script slept 0.3 s. e5 failed with another Exec's thrown value, and e11 (`sleep 1`) reached its `end` marker but its result never arrived.
-- Ideas, unexplored:
-  - Count ScriptError firings with an empty stack trace and the same text over a short window.
-  - Report the state in `get_game_info`, or as a warning on results.
-  - The text is localized (12), so it cannot be matched on "unhandled exception".
-- Open: whether anything short of a mission reload clears it (a caught throw did not, e18), whether a Dedicated server behaves the same (15), and whether `call`-Mode code is ever affected.
-- Related: 23, 22, ADR-0007.
+- Evidence: spike in 23 (e3–e20) and the spike below (e0–e30).
+- Rejected: passive detection by counting firings with an empty stack and the same text (Q6). Object-EH errors also have empty stacks, nothing fires while no scheduled script runs, and the text is localized (12).
+- Related: 23, 22, 26 (Dedicated checks), ADR-0007, ADR-0008.
+
+## Comments
+
+### 2026-11-20 (spike: lingering throw)
+
+Run by Claude over the live MCP link, Arma 3 2.22.154089, Mod 0.1.0, Eden on VR (then an SP preview and back), with a temporary probe ScriptError EH. Exec ids e0–e30 (one game launch).
+
+- **Signature of the firings**:
+  - The original firing of a spawned uncaught throw has an **empty stack** (e3, frame 4612).
+  - From the next frame on, the engine re-reports it **once per frame per scheduled script that runs**. Each re-report has the same text, file, line, pos and content, but carries the stack of **whichever scheduled script is running** (a bystander loop, e4). That is how re-reports get attributed to a running `spawn` Exec through `_glmcp_id`.
+  - With no scheduled script running, nothing fires: the state is silent until a script trips over it (e20/e21).
+  - A baseline error in a spawned script has a one-frame stack holding that script's locals (e1/e2).
+- **What kills a scheduled script** (e7, e9, e14–e17): any **taken** `exitWith` (in `call {}`, `for`, `forEach`, `while`, or at the top level) and `breakOut`. A script that hits one ends at that point, silently. These survive: plain statements, `sleep`, `call`, `for`, `forEach`, `apply`, `sort`, `findIf`, `params`, `toArray`/`toString`, `callExtension`, a `try` with no throw, and an `exitWith` whose condition is false. The re-reports alone do not abort anything: a bystander loop with `sleep` kept running.
+- **Why e5 lost its result** (as e11 in 23): `fn_finishExec` writes `end`, removes the Exec from `GLMCP_handles`, then `fn_sendResult` ends its `for` with a taken `exitWith` (`if (_at >= _total) exitWith {}`). The script dies there, and `checkAborted` no longer sees the Exec, so it times out. `fn_cutText`'s early `exitWith` kills `fn_sendScriptErrors` the same way (e11/e12). The same call unscheduled completes (e13).
+- **Unscheduled code is immune**: `call`-Mode Execs work throughout, and `isNil { … }` inside a scheduled script runs `exitWith` in `for` and `call` fine, and the script carries on (e18/e19).
+- **What clears it**:
+  - Terminating every scheduled script does not (e20/e21).
+  - Eden → SP preview **cleared it** (e22/e23).
+  - A throw in the preview broke it again (e24/e25), and preview → Eden **kept it**: the preview's `"LT2"` is re-reported in Eden (e26–e29), although Eden's globals were reset.
+- **Not checked**: a Dedicated server (15); whether re-opening the scenario in Eden clears it (23 says a reload did, e13); a heavily modded preview.
+- Arma was left broken in Eden after the spike (cleared by starting a preview).
