@@ -1,14 +1,16 @@
 /*
  * GLMCP_fnc_checkCanary
- * EachFrame (from GLMCP_fnc_checkAborted, before Execs are failed, so a failure caused by a Lingering
- * throw already carries the warning). Reads a finished canary (GLMCP_fnc_canary, ADR-0009):
+ * Reads a finished canary (GLMCP_fnc_canary, ADR-0009):
  * - done with its flag set: no Lingering throw; clears an active one.
- * - done without it: a Lingering throw is active, with the key and text the canary's firing showed.
+ * - done without it: a Lingering throw is active, with the keys and texts the canary's firings showed.
  * - not done yet: unknown, nothing changes.
+ * Runs each frame from GLMCP_fnc_checkAborted (before Execs are failed, so a failure already carries the
+ * warning), and from a "spawn" Mode Exec's finish path, so the Exec that started the canary already
+ * carries the warning and leaves the re-reports out of its result.
  *
- * The state lives in uiNamespace (GLMCP_lingering: [] or [key, text]) because it survives Game context
- * changes (preview -> Eden kept it); only a later canary clears it. Each change goes to the Extension
- * with the `lingering_throw` command ("" clears it).
+ * The Lingering throw lives in uiNamespace (GLMCP_lingering: [] or [keys, text]) because it survives
+ * Game context changes (preview -> Eden kept it); only a later canary clears it. Each change goes to the
+ * Extension with the `lingering_throw` command ("" clears it).
  */
 #include "..\script_component.hpp"
 
@@ -18,11 +20,21 @@ if (!scriptDone _handle) exitWith {};
 GLMCP_canary = nil;
 
 private _old = uiNamespace getVariable ["GLMCP_lingering", []];
-private _new = if (_flag select 0) then { [] } else {
-    // The canary died without a firing of its own (not seen so far): keep what is known.
-    if (_learned isEqualTo []) then {
-        if (_old isEqualTo []) then { [[], "unknown (the engine reported no text)"] } else { _old }
-    } else { _learned }
+private _new = [];
+if !(_flag select 0) then {
+    _learned params ["_keys", "_texts"];
+    if (_keys isEqualTo []) then {
+        // No firing carried the canary's frame: fall back on the last firing with an empty stack (the
+        // original firing of a spawned throw), else on what is already known.
+        private _orphan = missionNamespace getVariable ["GLMCP_orphanError", []];
+        _new = if (_orphan isNotEqualTo []) then {
+            [[_orphan select 0], _orphan select 1]
+        } else {
+            if (_old isNotEqualTo []) then { _old } else { [[], "unknown (the engine reported no text)"] }
+        };
+    } else {
+        _new = [_keys, _texts joinString toString [10]];
+    };
 };
 if (_new isEqualTo _old) exitWith {};
 
