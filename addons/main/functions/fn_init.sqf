@@ -49,6 +49,9 @@ GLMCP_frameEhId = addMissionEventHandler ["EachFrame", {
     call GLMCP_fnc_checkAborted;
 }];
 
+// A Lingering throw survives Game context changes (ADR-0009): check whether one is still active.
+call GLMCP_fnc_canary;
+
 "glmcp" callExtension ["addon", [_version, GLMCP_errorEhId != -1]];
 private _ready = "glmcp" callExtension ["ready", _context];
 diag_log format ["[GLMCP] ready -> %1", _ready];

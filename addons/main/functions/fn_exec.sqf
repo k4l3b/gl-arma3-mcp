@@ -46,7 +46,12 @@ if (_glmcp_id in GLMCP_errors) exitWith {
 // trace (it cannot be tied to the Exec), and in a scheduled script it leaves the scheduler re-reporting it
 // every frame until the mission is reloaded, breaking later scheduled scripts. The try's value is the
 // code's value, nil included. The thrown value is wrapped in an array: its `str` can be "" (`text ""`).
+//
+// A Lingering throw (ADR-0009): a canary starts before the Exec's script, so it runs first, and the
+// finish path reads it (GLMCP_fnc_checkCanary) before the result goes out. The finish path runs inside `isNil {}`, unscheduled, where a taken `exitWith` cannot end it:
+// the Exec's result gets through even while one is active.
 if (_glmcp_mode == "spawn") then {
+    call GLMCP_fnc_canary;
     private _glmcp_handle = [_glmcp_id, _glmcp_code] spawn {
         params ["_glmcp_id", "_glmcp_code"];
         private _glmcp_thrown = [];
@@ -54,7 +59,10 @@ if (_glmcp_mode == "spawn") then {
             _glmcp_thrown = [if (isNil "_exception") then { "nil" } else { str _exception }];
             nil
         };
-        [_glmcp_id, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }, _glmcp_thrown] call GLMCP_fnc_finishExec;
+        isNil {
+            call GLMCP_fnc_checkCanary;
+            [_glmcp_id, if (isNil "_glmcp_ret") then { "nil" } else { str _glmcp_ret }, _glmcp_thrown] call GLMCP_fnc_finishExec;
+        };
     };
     GLMCP_handles set [_glmcp_id, _glmcp_handle];
 } else {

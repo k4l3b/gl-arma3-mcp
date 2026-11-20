@@ -34,6 +34,7 @@ pub fn game_info() -> GameInfo {
         is_dedicated: false,
         is_multiplayer: false,
         is_3den: false,
+        lingering_throw: None,
     }
 }
 
@@ -49,6 +50,22 @@ impl MockGame {
         handler: Handler,
         script_errors: Vec<String>,
     ) -> MockGame {
+        Self::start_full(port, reject, handler, script_errors, None).await
+    }
+
+    /// Like `start`, but a Lingering throw is active: every Exec and the Game context carry it.
+    pub async fn start_with_lingering_throw(handler: Handler, text: &str) -> MockGame {
+        Self::start_full(0, None, handler, vec![], Some(text.to_string())).await
+    }
+
+    async fn start_full(
+        port: u16,
+        reject: Option<Response>,
+        handler: Handler,
+        script_errors: Vec<String>,
+        lingering_throw: Option<String>,
+    ) -> MockGame {
+        let info = GameInfo { lingering_throw: lingering_throw.clone(), ..game_info() };
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let task = tokio::spawn(async move {
@@ -60,9 +77,9 @@ impl MockGame {
                     let resp = match decode_line::<Request>(&line).unwrap() {
                         Request::Hello { .. } => match reject.clone() {
                             Some(refusal) => refusal,
-                            None => Response::Hello { info: Some(game_info()) },
+                            None => Response::Hello { info: Some(info.clone()) },
                         },
-                        Request::Info { id } => Response::Info { id, info: Some(game_info()) },
+                        Request::Info { id } => Response::Info { id, info: Some(info.clone()) },
                         Request::ReadRpt { id, exec, pattern, lines } => {
                             read_rpt_reply(id, exec, pattern, lines)
                         }
@@ -80,6 +97,7 @@ impl MockGame {
                                 error: (!ok).then_some(out),
                                 duration_ms: 1,
                                 script_errors: if ok { script_errors.clone() } else { vec![] },
+                                lingering_throw: lingering_throw.clone(),
                             }
                         }
                     };
@@ -276,6 +294,7 @@ async fn game_dying_on(dies_on: fn(&Request) -> bool) -> (u16, Arc<AtomicUsize>,
                         error: None,
                         duration_ms: 1,
                         script_errors: vec![],
+                        lingering_throw: None,
                     },
                 };
                 w.write_all(encode_line(&resp).as_bytes()).await.unwrap();
@@ -597,6 +616,74 @@ mod tools {
         assert!(info.contains(&format!("\"mcp_server_version\": \"{PRODUCT_VERSION}\"")), "{info}");
         assert!(!info.contains("warning"), "{info}");
         assert!(list.contains("\"game\": \"Arma 3 2.22.154089"), "{list}");
+        game.stop().await;
+    }
+
+    const WARNING: &str = "warning: a lingering throw is breaking scheduled scripts: \"LT ñ\"\n  \
+        Any taken exitWith/breakOut silently ends a spawned script (spawn Mode Execs included).\n  \
+        Clear it by starting a preview from Eden, or by restarting the mission; returning to Eden \
+        from a preview keeps it.";
+
+    #[tokio::test]
+    async fn execute_sqf_tool_shows_a_lingering_throw_after_the_result() {
+        let game = MockGame::start_with_lingering_throw(answer("2"), "\"LT ñ\"").await;
+        let r = server(game.port).execute_sqf(params("1+1", None)).await.unwrap();
+        assert_ne!(r.is_error, Some(true));
+        assert_eq!(
+            text(&r)
+                .split(
+                    "
+
+exec:"
+                )
+                .next()
+                .unwrap(),
+            format!(
+                "2
+
+{WARNING}"
+            )
+        );
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_shows_a_lingering_throw_on_a_failure() {
+        let handler: Handler = Arc::new(|_| (false, "Script error, the code stopped".to_string()));
+        let game = MockGame::start_with_lingering_throw(handler, "\"LT ñ\"").await;
+        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(
+            text(&r)
+                .split(
+                    "
+
+exec:"
+                )
+                .next()
+                .unwrap(),
+            format!(
+                "Script error, the code stopped
+
+{WARNING}"
+            )
+        );
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn get_game_info_shows_a_lingering_throw() {
+        let game = MockGame::start_with_lingering_throw(answer(""), "\"LT ñ\"").await;
+        let info = text(
+            &server(game.port)
+                .get_game_info(Parameters(InstanceParams { instance: None }))
+                .await
+                .unwrap(),
+        );
+        let v: serde_json::Value = serde_json::from_str(&info).unwrap();
+        assert_eq!(v["lingering_throw_warning"], WARNING, "{info}");
+        assert_eq!(v["info"]["lingering_throw"], "\"LT ñ\"", "{info}");
+        assert!(v.get("warning").is_none(), "{info}");
         game.stop().await;
     }
 }
