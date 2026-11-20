@@ -21,3 +21,9 @@ The README's "Another machine" recipe (two lines) assumes the reader already run
 ## Checks
 
 - Manual: the user follows the guide against a real remote Windows machine.
+
+## Comments
+
+### 2026-11-19: takes over the remote check from issue 15
+
+Issue 15 now covers the Dedicated server on the same PC only. Reaching a remote Dedicated server through the SSH tunnel is verified here, as this guide's manual check. If no remote Windows machine is available, record it as unverified.
