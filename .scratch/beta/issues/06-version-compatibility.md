@@ -1,6 +1,6 @@
 # Minimum version checks across Claude / MCP server / Addon / game
 
-Status: ready-for-agent
+Status: done
 
 Define a minimum version threshold between the MCP server, the Addon/Extension and the Arma 3 game version. Claude should know the game version so it knows which commands are available.
 
@@ -55,3 +55,5 @@ Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_ga
 - Fixed: glossary wording in the README, CHANGELOG, `get_game_info` description and the refusal text ("the Instance runs Mod …", Game version, Product version; no "bridge"); the two version facts now travel as one `VersionChecks`, computed once per `ready` (`apply_to` names that it also gates Sessions); `start` renamed `apply_context`; `get_game_info`/`list_instances` share one `add_info`; `fn_init.sqf` no longer cuts the reply with a magic `[15]`.
 - Left, for the user to decide: the `mod_version` JSON key (the glossary avoids "Mod version"; renaming changes the tool output); the protocol check running before the token check, so a client without the token learns the Mod's Product version from a protocol refusal (order predates this branch; low risk on `127.0.0.1`); whether the Addon-vs-Extension comparison deserves an ADR next to ADR-0008.
 - Left, follow-ups outside this issue: `"glmcp" callExtension "version"` returns `""` from SQF, so the `version` command looks dead or shadowed by arma-rs; `game_version_text()` re-parses the raw text on each call (cheap, called per tool call).
+
+**2026-11-20, hand-edited PBO check (the pending item), closing:** a PBO built with `.hemtt/project.toml` patch 9 (header `0.1.9.0`) next to the current DLL (`0.1.0`, as of 86aaa53), relaunched into Eden. RPT: `glmcp_main.pbo - 0.1.9.0`, `CallExtension loaded: glmcp (...) [0.1.0]`, `ready -> ["listening:9500;addon-mismatch:Addon 0.1.9.0 does not match Extension 0.1.0: reinstall the Mod",0,0]` followed by `[GLMCP] WARNING: Addon 0.1.9.0 does not match Extension 0.1.0: reinstall the Mod` (once per init). `get_game_info` showed the same `warning` with `addon_version` `0.1.9.0`; an Exec still ran (e0). Every check has now passed; the review's open points stay listed in the entry above. Still unverifiable here: a real Arma without the `ScriptError` EH.
