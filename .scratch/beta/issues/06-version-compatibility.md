@@ -1,6 +1,6 @@
 # Minimum version checks across Claude / MCP server / Addon / game
 
-Status: ready-for-agent
+Status: done
 
 Define a minimum version threshold between the MCP server, the Addon/Extension and the Arma 3 game version. Claude should know the game version so it knows which commands are available.
 
@@ -45,3 +45,5 @@ Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_ga
 - Not checked: a real Arma without the `ScriptError` EH (none available), and a real hand-edited PBO version (the Extension side was exercised through the `addon` command instead).
 
 **2026-11-19, Eden check part 3 (relaunched with the final PBO and DLL):** the loaded `GLMCP_fnc_init` is the new one (has the `addon-mismatch:` parsing, no `callExtension "version"`; e0); `ScriptError` EH id 1; RPT `[0.1.0]` and `ready -> ["listening:9500",0,0]` with no `WARNING`/`ERROR`. Eden → SP preview → Eden: one clean `ready` per context, `get_game_info` followed (`tempMissionSP`, `is_3den` false), and a syntax error failed fast with the engine's message in Eden (e1), preview (e2) and back in Eden (e3). The `WARNING`/`ERROR` branches of `fn_init.sqf` were only checked on a canned reply (part 2, e3), since a real drift or missing EH cannot be produced in this game.
+
+**2026-11-19, closing:** built in b45b108, 6f2458a, 047d260 (Eden check records in ac9afb6, 47cbcf3) on `feat/beta-06-version-compatibility`. `/code-review` was not run. The Eden check passed (parts 1–3). Left unverified, deliberately: a real Arma without the `ScriptError` EH and a real mismatched PBO; both paths were exercised through the `addon` command instead.
