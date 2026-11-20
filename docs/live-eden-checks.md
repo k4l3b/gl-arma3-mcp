@@ -4,10 +4,21 @@ Claude can drive a running Arma 3 itself through this project's own MCP server: 
 
 ## Setup
 
-1. With Claude Code closed, run `.\live-mcp.ps1`. It builds the MCP server, copies it to `.mcp-live\bin\` and registers it as `arma3` in Claude Code's local scope (this repo, this user), with its log in `.mcp-live\logs\`.
+1. With Claude Code closed, run `.\live-mcp.ps1`. It builds the MCP server, copies it to `.mcp-live\bin\` and registers it as `arma3` in Claude Code's local scope (this repo, this user), with its log in `.mcp-live\logs\`. `-Mode` picks the Instances: `local` (the default) registers only the Game client (`local`, port 9500); `dedicated` registers the Game client and a Dedicated server (`server`, port 9501). Each run replaces the previous registration, so run it again to switch.
 2. Start Claude Code in the repo (`claude --continue` resumes the conversation) and check that the `arma3` tools are listed.
 
 Why a copy in `.mcp-live\`: Windows locks a running exe, so registering `target\release\` would make every `cargo build --release`, `check.ps1` and `build.ps1` fail while Claude Code runs. `.mcp-live\` is gitignored and inside the repo, so nothing stale is left elsewhere. To point the registration somewhere else, `claude mcp remove arma3 -s local` and run the script again.
+
+## Dedicated server
+
+For checks on `arma3server_x64.exe` (first used for `.scratch/beta/issues/15-verify-dedicated-server.md`):
+
+1. A second copy of the Mod (e.g. `@glmcp-server`) with its own `glmcp.toml`: defaults (port 9501), `log_dir` set, `rpt_dir` unset so the `-profiles` lookup is exercised. Claude refreshes its `addons\` and `glmcp_x64.dll` after each `.\build.ps1`, never its `glmcp.toml`.
+2. A server config with `BattlEye = 0;`, `persistent = 1;` and a `class Missions` entry for a small mission with one playable unit, so the mission (and the listener) starts with nobody connected.
+3. Launch with `-mod=<that copy>` and `-profiles=<folder>`. A server manager works too; TADST, for example, writes the configs and passes `-profiles` and `-autoInit` itself.
+4. With Claude Code closed, `.\live-mcp.ps1 -Mode dedicated`, then `claude --continue`; `list_instances` shows `local` and `server`.
+
+Claude Code runs parallel tool calls one after another, so checks that need overlapping Execs, large payloads or a pending Exec during a mission restart use a throwaway Session script in Claude's scratchpad (`hello`, then line-delimited JSON as in `crates/glmcp-protocol`). End the mission from an Exec with `"END1" call BIS_fnc_endMissionServer`; `#restart` needs `serverCommandPassword`.
 
 ## Keeping it current
 
