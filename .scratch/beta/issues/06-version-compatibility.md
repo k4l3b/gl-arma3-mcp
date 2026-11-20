@@ -35,3 +35,11 @@ Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_ga
 - `get_game_info` failed with `rejected by game: protocol mismatch: Mod 0.1.0 speaks protocol 3, the MCP server sent 2`: an older MCP server reads the new refusal (ADR-0008).
 - RPT: `glmcp_main.pbo - 0.1.0.0` and `[GLMCP] ready -> ["listening:9500",0,0]`, no `addon-mismatch`: the Addon's `allAddonsInfo` version matched the Extension.
 - RPT still showed `CallExtension loaded: glmcp (...) [0.0.0]` despite the Windows version resource: Arma prints `RVExtensionVersion`, which arma-rs fills from `Extension::build().version(..)`. Fixed that way; `build.rs`/`winresource` dropped (decision 8 met differently).
+
+**2026-11-19, Eden check part 2 (same Arma, new Mod and new MCP server):**
+
+- RPT: `CallExtension loaded: glmcp (...) [0.1.0]`; `ready -> ["listening:9500",0,0]`.
+- `get_game_info`: `game` = `Arma 3 2.22.154089 (Stable, Windows x64)`, `mod_version` and `mcp_server_version` `0.1.0`, `addon_version` `0.1.0.0`, no `warning`.
+- Drift and missing EH, faked live by sending `addon ["0.0.9.0", false]` then `ready` from a spawned script (e0): the reply carried `;addon-mismatch:Addon 0.0.9.0 does not match Extension 0.1.0: reinstall the Mod;game-too-old`; `get_game_info` showed that `warning`; a fresh Session (scratch script) got the `game too old: Arma 3 2.22.154089 (Stable, Windows x64) lacks the ScriptError event handler ...` refusal with `protocol: 3` and `product_version`, and `hello` with protocol 4 got the `protocol mismatch` refusal with both. The already-open Session kept working, by design (refusal is at `hello`). `call GLMCP_fnc_init` restored everything (e1).
+- Found: `"glmcp" callExtension "version"` returns `""` from SQF, so the Addon's `WARNING` line logged an empty DLL version, and the `ERROR` line printed the raw `productVersion` array. `fn_init.sqf` now logs the Extension's own reason from the `ready` reply; the parsing was checked live on that reply (e3). The edited `fn_init.sqf` passed the HEMTT linter but has not run end to end in a relaunched game.
+- Not checked: a real Arma without the `ScriptError` EH (none available), and a real hand-edited PBO version (the Extension side was exercised through the `addon` command instead).
