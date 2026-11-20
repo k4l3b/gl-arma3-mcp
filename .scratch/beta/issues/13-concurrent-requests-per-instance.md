@@ -1,6 +1,6 @@
 # MCP server handles one request at a time per Instance
 
-Status: ready-for-agent
+Status: done
 
 `GameClient` holds a `tokio::sync::Mutex` on the connection for the whole request, including the wait for the result ("one request at a time", `crates/glmcp-server/src/client.rs`). While a 30 s `spawn` runs, a `get_game_info` on the same Instance waits behind it. `list_instances` queries Instances one after another, so an unreachable one adds up to 3 s of connect timeout.
 
@@ -53,3 +53,5 @@ The Extension already handles many Execs concurrently and the protocol already c
 - Added tests: a pending `info` retried on a new Session after Session loss, and the late-reply log line in `a_timeout_keeps_the_session`. There is no test for the one-retry limit: a test that doesn't use a scheduling hook can't hit the window, and one that ignored it passed with the limit removed.
 - Glossary wording fixed in `CHANGELOG.md` (`get_game_info` and `read_rpt` are not Execs) and in `client.rs` comments.
 - Left as is: decision 6's "clears the Session slot" happens on the next `open_session` instead of at once (nobody outside can tell, since `is_connected` checks the closed flag). A tool call cancelled in the middle of a write can leave half a line that breaks the other pending requests. That could also happen before this change, and fixing it needs a design change (writing from a spawned task), so it is out of scope. The review's smell notes (repeated matches over request kinds, `close(String, fn)` pair, names `what`/`Shared`/`Kind`) are left for later.
+
+**2026-11-20, closing:** built in 4eb28da, with review fixes in bdc5d31, on `fix/beta-13-concurrent-requests` (PR #32). `/code-review main` was run and its follow-ups are recorded above. Every Acceptance item passed, including the live Eden check. After the review fixes, the live link was checked again with the rebuilt MCP server (`e2`). Left unverified: the one-retry limit has no automated test (see the review follow-ups).
