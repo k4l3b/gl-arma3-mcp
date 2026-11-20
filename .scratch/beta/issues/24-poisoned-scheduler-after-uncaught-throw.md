@@ -105,3 +105,15 @@ Run by Claude over the live MCP link, Arma 3 2.22.154089 (Spanish UI), build f7c
 - Not run: the user's heavily modded preview, and the Dedicated server (Q17).
 - Not exercised: a `spawn` Exec as the first thing after a throw with no empty-stack firing (the finish-path `checkCanary`); two throws lingering at once.
 - Arma left with `"LT24b"` lingering in Eden (cleared by starting a preview).
+
+### 2026-11-20 (heavily modded preview)
+
+Run by Claude over the live link, the user's heavily modded configuration (about 23 mods: CBA, ACE, ACRE2, ZEN, OPTRE, CUP Terrains and others), SP preview on VR, build f7cf0d5. Exec ids e0–e4 (one game launch).
+
+- 34 scheduled scripts were running from the mods (`diag_activeScripts`, e0).
+- A probe ScriptError EH saw **no** firings in 20 s of play: this configuration's noise is RPT text (config "Updating base class" lines), not Script errors.
+- A `spawn` Exec with a taken `exitWith` after `sleep 20` (e1) returned. Its canary ran among the mod scripts, survived, and raised no warning.
+- An object-EH error (`Deleted` on a deleted can, e2) fired with a **1-frame stack**, not an empty one, so it started no canary. This differs from the note in `## Notes` that object-EH errors have empty stacks; it may depend on the EH.
+- An explicit canary (e4) survived; `get_game_info` showed no warning throughout.
+- Passed: no false warning. Not shown: an empty-stack firing that is not a throw (a false alarm through the EH trigger); the canary's survival covers what it would cost.
+- Probe EH removed; the preview was left running, with no Lingering throw.
