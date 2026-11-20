@@ -87,3 +87,15 @@ _Avoid_: build, drop, deploy
 **Release candidate**:
 A Release published only to community testers to find errors before a final Release, identified by a version such as `0.2.0-rc.1`.
 _Avoid_: beta, testing build, pre-release (in prose)
+
+**Product version**:
+The SemVer version of a Release, shared by the Mod and the MCP server.
+_Avoid_: version (alone), Mod version, build number
+
+**Protocol version**:
+The number that decides whether an MCP server and an Extension can open a Session; both must speak the same one.
+_Avoid_: API version, wire version
+
+**Game version**:
+Arma 3's own version and build (e.g. `2.22.154089`), independent of any Release.
+_Avoid_: Arma version, product version

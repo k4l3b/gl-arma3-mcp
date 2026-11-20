@@ -1,0 +1,12 @@
+# The handshake never changes shape; the Protocol version must match exactly
+
+An MCP server and an Extension open a Session only when both speak the same Protocol version; neither side supports a range of older protocols. The MCP server comes from GitHub and the Mod from Workshop, so the two drift, and the one exchange every old/new pair must still understand is the handshake itself. So the `hello` request (`protocol`, `token`) and its refusal (`Response::Error` with `id: None`, `message`, and the optional `protocol` and `product_version` of the refusing Extension) keep their shape across every Protocol version: fields may only be added as optional. That lets the MCP server tell the user which side is outdated (the lower Protocol version) and what to update, rather than showing a bare "protocol mismatch".
+
+## Considered Options
+
+- **Protocol ranges** (the MCP server speaks 2–3): would let a newer MCP server drive an older Workshop Mod, at the cost of a second code path and tests per old protocol. Rejected for now; revisit only if Workshop lag becomes a real problem after 1.0.
+- **Comparing Product versions**: rejected by ADR-0006; Releases with different Product versions but the same Protocol version work together and are not warned about.
+
+## Consequences
+
+- Renaming or removing a `hello` field, or making the refusal's new fields required, strands every older pair with an unreadable error. Treat the handshake types as frozen in review.
