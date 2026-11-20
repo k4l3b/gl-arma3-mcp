@@ -66,3 +66,12 @@ Run by Claude over the live MCP link, Arma 3 2.22.154089, Mod 0.1.0, Eden on VR 
   - A throw in the preview broke it again (e24/e25), and preview → Eden **kept it**: the preview's `"LT2"` is re-reported in Eden (e26–e29), although Eden's globals were reset.
 - **Not checked**: a Dedicated server (15); whether re-opening the scenario in Eden clears it (23 says a reload did, e13); a heavily modded preview.
 - Arma was left broken in Eden after the spike (cleared by starting a preview).
+
+### 2026-11-20 (implementation)
+
+Commit 898d517 on `fix/beta-24-lingering-throw`: `GLMCP_fnc_canary` / `GLMCP_fnc_checkCanary` (state in `uiNamespace` `GLMCP_lingering`), `isNil {}` around `finishExec` in `spawn` Mode, re-reports dropped in `onScriptError` and `formatEntries`, the `lingering_throw` Extension command, the optional `lingering_throw` field in `GameInfo` and `Response::Exec`, the warning in `execute_sqf` results and `get_game_info` (`lingering_throw_warning`), ADR-0009, the ADR-0007 pointer, the `execute_sqf` description, CHANGELOG.
+
+- Passed: `check.ps1`, `build.ps1` (HEMTT linter).
+- Not run yet: `/code-review`.
+- Pending: the Eden check (all 6 steps; needs the build installed in the Mod, Arma relaunched, and `live-mcp.ps1` rerun so the live MCP server renders the warning), the heavily modded preview, the Dedicated server check.
+- Not verified in the engine: that the canary's re-report firing arrives before the canary dies (when it does not, the text reads "unknown (the engine reported no text)"), and that `spawn` from inside the ScriptError EH works.
