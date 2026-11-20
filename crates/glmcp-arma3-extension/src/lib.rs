@@ -9,11 +9,12 @@ pub mod rpt;
 pub mod server;
 
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use arma_rs::{Context, ContextState, Extension, arma};
 use chrono::{DateTime, Local};
-use glmcp_protocol::GameInfo;
+use glmcp_protocol::{GameInfo, PRODUCT_VERSION};
 
 use crate::config::{CONFIG_FILE_NAME, Config, find_config_path, may_execute};
 use crate::link::ArmaLink;
@@ -27,7 +28,17 @@ struct Bridge {
     config_dir: Option<PathBuf>,
     /// When the Extension loaded; stamps the log file name.
     loaded_at: DateTime<Local>,
+    /// What the Addon reported about itself with `addon`; `None` until then (an Addon older
+    /// than that command never reports).
+    addon: Mutex<Option<AddonFacts>>,
     active: Mutex<Option<Active>>,
+}
+
+#[derive(Clone)]
+struct AddonFacts {
+    /// From the Addon's PBO header, e.g. `0.2.0.0`.
+    version: String,
+    script_error_eh: bool,
 }
 
 struct Active {
@@ -42,19 +53,40 @@ fn init() -> Extension {
 
 pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
     Extension::build()
+        // Printed by Arma on the RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line.
+        .version(PRODUCT_VERSION.into())
         .command("version", version)
+        .command("addon", addon)
         .command("ready", ready)
         .command("result", result)
         .command("script_error", script_error)
-        .state(Arc::new(Bridge { config_dir, loaded_at: Local::now(), active: Mutex::new(None) }))
+        .state(Arc::new(Bridge {
+            config_dir,
+            loaded_at: Local::now(),
+            addon: Mutex::new(None),
+            active: Mutex::new(None),
+        }))
         .finish()
 }
 
 fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    PRODUCT_VERSION
 }
 
-/// Called by the addon every time the game context (re)initializes.
+/// Called by the Addon just before each `ready`: its own version and whether it registered the
+/// `ScriptError` EH. A separate command, so an Addon and an Extension that drift apart still get
+/// through `ready` and the drift is reported instead of breaking it.
+fn addon(ctx: Context, version: String, script_error_eh: bool) -> &'static str {
+    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
+        return "error:no state";
+    };
+    *bridge.addon.lock().unwrap() = Some(AddonFacts { version, script_error_eh });
+    "ok"
+}
+
+/// Called by the addon every time the game context (re)initializes. The reply starts with
+/// `listening:<port>` or `inactive:<why>`; `;addon-mismatch:<why>` and `;game-too-old` follow
+/// when they apply, for the Addon to write to the RPT.
 #[allow(clippy::too_many_arguments)]
 fn ready(
     ctx: Context,
@@ -64,10 +96,18 @@ fn ready(
     is_3den: bool,
     mission: String,
     world: String,
-    product_version: String,
+    game_version: String,
 ) -> String {
+    let Some(bridge) = ctx.global().get::<Arc<Bridge>>().cloned() else {
+        return "inactive:no-state".into();
+    };
+    let addon = bridge.addon.lock().unwrap().clone();
+    // An Addon too old to report predates the requirement and degrades on its own.
+    let script_error_eh = addon.as_ref().is_none_or(|a| a.script_error_eh);
     let info = GameInfo {
-        product_version,
+        game_version,
+        product_version: PRODUCT_VERSION.into(),
+        addon_version: addon.map(|a| a.version),
         mission,
         world,
         is_server,
@@ -75,9 +115,51 @@ fn ready(
         is_multiplayer,
         is_3den,
     };
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>().cloned() else {
-        return "inactive:no-state".into();
-    };
+    let checks = VersionChecks { addon_mismatch: info.addon_mismatch(), script_error_eh };
+    let reply = apply_context(ctx, &bridge, info, &checks);
+    format!("{reply}{}", checks.reply_flags())
+}
+
+/// What the version checks found at one `ready`.
+struct VersionChecks {
+    /// Why the Addon does not match this Extension, if it does not.
+    addon_mismatch: Option<String>,
+    /// Whether the Addon registered the `ScriptError` EH (ADR-0007).
+    script_error_eh: bool,
+}
+
+impl VersionChecks {
+    /// The flags `ready` appends to its reply for the Addon to write to the RPT.
+    fn reply_flags(&self) -> String {
+        let mut flags = String::new();
+        if let Some(why) = &self.addon_mismatch {
+            flags.push_str(&format!(";addon-mismatch:{why}"));
+        }
+        if !self.script_error_eh {
+            flags.push_str(";game-too-old");
+        }
+        flags
+    }
+
+    /// Records the findings in the log and sets whether the listener accepts Sessions: without
+    /// the `ScriptError` EH it refuses every one.
+    fn apply_to(&self, shared: &Shared) {
+        if let Some(why) = &self.addon_mismatch {
+            shared.log.event(|| format!("warning: {why}"));
+        }
+        if !self.script_error_eh {
+            shared.log.event(|| "ScriptError EH unavailable: every Session is refused".into());
+        }
+        shared.script_error_eh.store(self.script_error_eh, Ordering::Relaxed);
+    }
+}
+
+/// Applies a new Game context: updates the running listener, or starts one when none runs yet.
+/// Returns the reply's `listening:<port>` / `inactive:<why>` part.
+fn apply_context(ctx: Context, bridge: &Bridge, info: GameInfo, checks: &VersionChecks) -> String {
+    let is_multiplayer = info.is_multiplayer;
+    let is_server = info.is_server;
+    let is_dedicated = info.is_dedicated;
     let mut active = bridge.active.lock().unwrap();
 
     if let Some(a) = active.as_ref() {
@@ -88,6 +170,7 @@ fn ready(
             let note = if allowed { String::new() } else { format!("; {REMOTE_CLIENT_DISABLED}") };
             format!("context changed, pending execs failed: {}{note}", describe_context(&info))
         });
+        checks.apply_to(&a.shared);
         *a.shared.info.write().unwrap() = Some(info);
         a.shared.pending.cancel_all("context changed");
         return if allowed {
@@ -128,6 +211,7 @@ fn ready(
     log.event(|| format!("game context: {}", describe_context(&info)));
     let facts = ProcessFacts { rpt_dir: config.resolved_rpt_dir(&path), ..ProcessFacts::current() };
     let shared = Arc::new(Shared::new(config.token.clone(), log, facts));
+    checks.apply_to(&shared);
     *shared.info.write().unwrap() = Some(info);
     let addr = config.socket_addr(is_dedicated);
     match start_listener(addr, shared.clone(), Arc::new(ArmaLink(ctx))) {
@@ -149,14 +233,15 @@ fn ready(
 /// One-line summary of a Game context for the log.
 fn describe_context(info: &GameInfo) -> String {
     format!(
-        "mission={} world={} eden={} server={} dedicated={} multiplayer={} version={}",
+        "mission={} world={} eden={} server={} dedicated={} multiplayer={} game={} addon={}",
         info.mission,
         info.world,
         info.is_3den,
         info.is_server,
         info.is_dedicated,
         info.is_multiplayer,
-        info.product_version
+        info.game_version_text(),
+        info.addon_version.as_deref().unwrap_or("unknown"),
     )
 }
 
@@ -221,8 +306,20 @@ mod tests {
             "true".into(),
             q("mission"),
             q("Altis"),
-            q("[\"Arma 3\",\"Arma3\",220,152000]"),
+            q("[\"Arma 3\",\"Arma3\",222,154089,\"Stable\",true,\"Windows\",\"x64\",\"\"]"),
         ]
+    }
+
+    /// `addon` (this Extension's version, `ScriptError` EH present) then `ready`, as the Addon
+    /// sends them.
+    fn ready(ext: &arma_rs::testing::Extension, is_multiplayer: bool, is_server: bool) -> String {
+        addon(ext, &format!("{PRODUCT_VERSION}.0"), true);
+        ext.call("ready", Some(ready_args(is_multiplayer, is_server))).0
+    }
+
+    fn addon(ext: &arma_rs::testing::Extension, version: &str, script_error_eh: bool) {
+        let out = ext.call("addon", Some(vec![q(version), script_error_eh.to_string()])).0;
+        assert_eq!(out, "ok");
     }
 
     fn free_port() -> u16 {
@@ -277,7 +374,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let files = log_files(&dir.path().join("logs"));
         assert_eq!(files.len(), 1, "{files:?}");
         let name = files[0].file_name().unwrap().to_str().unwrap();
@@ -303,8 +400,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let text = log_text_with(&dir.path().join("logs"), "context changed");
         // First activation and the restart both describe the context.
         assert_eq!(text.matches("mission=mission world=Altis").count(), 2, "{text}");
@@ -316,7 +413,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("secret data")];
         assert!(ext.call("result", Some(args)).0.starts_with("error:"));
         let text = log_text_with(&dir.path().join("logs"), "rejected");
@@ -331,7 +428,7 @@ mod tests {
         let toml_line = format!("log_dir = '{}'", logs.path().display());
         write_config_with(dir.path(), free_port(), &toml_line);
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         assert_eq!(log_files(logs.path()).len(), 1);
     }
 
@@ -340,7 +437,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path(), free_port());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         std::thread::sleep(std::time::Duration::from_millis(100));
         let names: Vec<_> =
             std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
@@ -355,9 +452,68 @@ mod tests {
         std::fs::write(dir.path().join("logs"), "").unwrap();
         write_config_with(dir.path(), port, "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        let out = ext.call("ready", Some(ready_args(false, true))).0;
+        let out = ready(&ext, false, true);
         assert!(out.starts_with(&format!("listening:{port};log-error:")), "{out}");
         std::net::TcpStream::connect(("127.0.0.1", port)).expect("bridge still listens");
+    }
+
+    #[test]
+    fn ready_reports_addon_drift_and_still_listens() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        write_config_with(dir.path(), port, "log_dir = \"logs\"");
+        let ext = build_extension(Some(dir.path().into())).testing();
+        addon(&ext, "0.0.1.0", true);
+        let out = ext.call("ready", Some(ready_args(false, true))).0;
+        assert_eq!(
+            out,
+            format!(
+                "listening:{port};addon-mismatch:Addon 0.0.1.0 does not match Extension {PRODUCT_VERSION}: reinstall the Mod"
+            )
+        );
+        let text = log_text_with(&dir.path().join("logs"), "warning:");
+        assert!(text.contains("warning: Addon 0.0.1.0 does not match"), "{text}");
+        assert!(text.contains("addon=0.0.1.0"), "{text}");
+    }
+
+    #[test]
+    fn ready_from_an_addon_that_reports_nothing_is_drift() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        write_config(dir.path(), port);
+        let ext = build_extension(Some(dir.path().into())).testing();
+        let out = ext.call("ready", Some(ready_args(false, true))).0;
+        assert!(out.starts_with(&format!("listening:{port};addon-mismatch:")), "{out}");
+        assert!(out.contains("reports no version"), "{out}");
+        assert!(!out.contains("game-too-old"), "{out}");
+    }
+
+    #[test]
+    fn ready_without_the_script_error_eh_refuses_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        write_config(dir.path(), port);
+        let ext = build_extension(Some(dir.path().into())).testing();
+        addon(&ext, &format!("{PRODUCT_VERSION}.0"), false);
+        let out = ext.call("ready", Some(ready_args(false, true))).0;
+        assert_eq!(out, format!("listening:{port};game-too-old"));
+
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let hello = Request::Hello { protocol: PROTOCOL_VERSION, token: None };
+        stream.write_all(encode_line(&hello).as_bytes()).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        match decode_line::<Response>(&line).unwrap() {
+            Response::Error { message, .. } => {
+                assert!(message.starts_with("game too old"), "{message}")
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn arma_sees_the_product_version() {
+        assert_eq!(build_extension(None).version(), PRODUCT_VERSION);
     }
 
     #[test]
@@ -370,7 +526,7 @@ mod tests {
     fn ready_without_config_is_inactive() {
         let dir = tempfile::tempdir().unwrap();
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert_eq!(ext.call("ready", Some(ready_args(false, true))).0, "inactive:no-config");
+        assert_eq!(ready(&ext, false, true), "inactive:no-config");
     }
 
     #[test]
@@ -378,7 +534,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(config::CONFIG_FILE_NAME), "bind = \"0.0.0.0\"").unwrap();
         let ext = build_extension(Some(dir.path().into())).testing();
-        let out = ext.call("ready", Some(ready_args(false, true))).0;
+        let out = ready(&ext, false, true);
         assert!(out.starts_with("inactive:") && out.contains("token"), "{out}");
     }
 
@@ -389,8 +545,8 @@ mod tests {
         write_config(dir.path(), port);
         let ext = build_extension(Some(dir.path().into())).testing();
         let expected = format!("listening:{port}");
-        assert_eq!(ext.call("ready", Some(ready_args(false, true))).0, expected);
-        assert_eq!(ext.call("ready", Some(ready_args(false, true))).0, expected);
+        assert_eq!(ready(&ext, false, true), expected);
+        assert_eq!(ready(&ext, false, true), expected);
 
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         let hello = Request::Hello { protocol: PROTOCOL_VERSION, token: None };
@@ -400,7 +556,12 @@ mod tests {
         match decode_line::<Response>(&line).unwrap() {
             Response::Hello { info: Some(info) } => {
                 assert_eq!(info.world, "Altis");
-                assert_eq!(info.product_version, "[\"Arma 3\",\"Arma3\",220,152000]");
+                assert_eq!(
+                    info.game_version,
+                    "[\"Arma 3\",\"Arma3\",222,154089,\"Stable\",true,\"Windows\",\"x64\",\"\"]"
+                );
+                assert_eq!(info.product_version, PRODUCT_VERSION);
+                assert_eq!(info.addon_version, Some(format!("{PRODUCT_VERSION}.0")));
                 assert!(info.is_3den);
             }
             other => panic!("unexpected {other:?}"),
@@ -442,10 +603,10 @@ mod tests {
         let port = free_port();
         write_config(dir.path(), port);
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let mut reader = start_exec(port, 10_000);
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         assert_eq!(exec_error(&mut reader).as_deref(), Some("context changed"));
     }
 
@@ -455,8 +616,8 @@ mod tests {
         let port = free_port();
         write_config(dir.path(), port);
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
-        assert_eq!(ext.call("ready", Some(ready_args(true, false))).0, "inactive:remote-client");
+        assert!(ready(&ext, false, true).starts_with("listening:"));
+        assert_eq!(ready(&ext, true, false), "inactive:remote-client");
         let mut reader = start_exec(port, 10_000);
         assert!(exec_error(&mut reader).unwrap().starts_with("disabled: "));
     }
@@ -466,7 +627,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path(), free_port());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert_eq!(ext.call("ready", Some(ready_args(true, false))).0, "inactive:remote-client");
+        assert_eq!(ready(&ext, true, false), "inactive:remote-client");
     }
 
     #[test]
@@ -474,7 +635,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path(), free_port());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("x")];
         let out = ext.call("result", Some(args)).0;
         assert!(out.starts_with("error:"), "{out}");
@@ -485,7 +646,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path(), free_port());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ext.call("ready", Some(ready_args(false, true))).0.starts_with("listening:"));
+        assert!(ready(&ext, false, true).starts_with("listening:"));
         let out = ext.call("script_error", Some(vec![q("e999"), q("x")])).0;
         assert!(out.starts_with("error:unknown execution id e999"), "{out}");
     }

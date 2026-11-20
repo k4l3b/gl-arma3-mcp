@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use glmcp_protocol::log::Log;
 use glmcp_protocol::{
-    ExecMode, GameInfo, PROTOCOL_VERSION, Request, Response, decode_line, encode_line,
+    ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request, Response,
+    decode_line, encode_line,
 };
 use socket2::SockRef;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -336,9 +337,38 @@ impl GameClient {
             .map_err(|e| ClientError::NotConnected(e.to_string()))?;
         match read_response(&mut conn.lines, HELLO_TIMEOUT).await? {
             Response::Hello { .. } => Ok(conn),
-            Response::Error { message, .. } => Err(ClientError::Remote(message)),
+            Response::Error { message, protocol, product_version, .. } => {
+                Err(ClientError::Remote(refusal_text(message, protocol, product_version)))
+            }
             other => Err(unexpected(&other)),
         }
+    }
+}
+
+/// A refused `hello` in words that say what to update. The side with the lower Protocol version
+/// is the outdated one; an Extension that names no Protocol version predates protocol 3, so it
+/// is older than this MCP server (ADR-0008).
+fn refusal_text(message: String, protocol: Option<u32>, product_version: Option<String>) -> String {
+    if !message.starts_with(PROTOCOL_MISMATCH) {
+        return message;
+    }
+    let ours = format!("this MCP server {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}");
+    let mod_version = product_version.unwrap_or_else(|| "?".into());
+    match protocol {
+        Some(p) if p > PROTOCOL_VERSION => {
+            format!(
+                "the Instance runs Mod {mod_version} (protocol {p}); {ours}: update the MCP server"
+            )
+        }
+        Some(p) => format!(
+            "the Instance runs Mod {mod_version} (protocol {p}); {ours}: update the Mod (Steam \
+             Workshop)"
+        ),
+        None => format!(
+            "the Instance runs an older Mod (protocol {} or earlier); {ours}: update the Mod (Steam \
+             Workshop)",
+            PROTOCOL_VERSION - 1
+        ),
     }
 }
 

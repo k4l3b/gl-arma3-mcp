@@ -15,7 +15,7 @@ Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──►
 
 ## Requirements
 
-- Windows x64, Arma 3 2.18 or later.
+- Windows x64, Arma 3 2.22 or later (older versions are untested; one without the `ScriptError` event handler is refused, see [Versions](#versions)).
 - **BattlEye disabled** (the extension is not signed/whitelisted).
 - To build: Rust (MSVC toolchain) and [HEMTT](https://hemtt.dev) (`winget install BrettMayson.HEMTT`).
 
@@ -70,7 +70,7 @@ Tools Claude will see:
 
 | Tool | Description |
 |---|---|
-| `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, version. |
+| `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, the Game version, and the Product versions of the Mod and the MCP server. |
 | `list_instances` | Configured instances and whether they are connected. |
 | `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). Every result that reached the game, success or error, carries an `exec: e<n>` line with the Exec id, just before the `duration:` line. |
 | `read_rpt` | Returns the last lines of the instance's own RPT (`exec`: only one Exec's lines, e.g. `e42`; `pattern`: case-insensitive substring; `lines`: default 200, maximum 2000). Filters apply in that order. |
@@ -126,9 +126,23 @@ ssh -N -L 9501:127.0.0.1:9501 user@server
 claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
 ```
 
+## Versions
+
+The Mod (from Steam Workshop) and the MCP server (from GitHub) are updated separately. They work together when they speak the same Protocol version, whatever their Product versions; `get_game_info` shows both (`mod_version`, `mcp_server_version`). When they do not, every tool fails with what to update, e.g.:
+
+```
+instance "local": rejected by game: the Instance runs Mod 0.1.0 (protocol 2); this MCP server 0.2.0 speaks protocol 3: update the Mod (Steam Workshop)
+```
+
+Other checks, all written to the RPT as `[GLMCP]` lines:
+
+- The Addon and `glmcp_x64.dll` in one `@glmcp` folder must come from the same Release. If they do not (a half-finished update, files copied by hand), Sessions still open and Execs still run, but the RPT shows a `WARNING` and `get_game_info` a `warning`: reinstall the Mod.
+- An Arma 3 without the `ScriptError` event handler is refused: the RPT shows an `ERROR` and every tool fails with `game too old`.
+- The RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line shows the Mod's Product version.
+
 ## Known limitations
 
-- Script errors fail an Exec only when they stop the code (a syntax error, or a runtime error that aborts the script). Errors the engine logs while the script carries on still come back as `"nil"` or an unexpected value; Claude can read them with `read_rpt` and the Exec's `exec:` id. On an Arma without the `ScriptError` event handler, no Script error is reported.
+- Script errors fail an Exec only when they stop the code (a syntax error, or a runtime error that aborts the script). Errors the engine logs while the script carries on still come back as `"nil"` or an unexpected value; Claude can read them with `read_rpt` and the Exec's `exec:` id.
 - `call` mode does not allow suspension (`sleep`, `waitUntil`) and stops `while` loops after 10,000 iterations.
 - **Warning:** this is remote code execution inside the game. Do not expose the port to the Internet.
 
