@@ -1,7 +1,13 @@
 //! Game connection over the GravisLudum Arma 3 MCP Server TCP protocol.
+//!
+//! One Session per Instance carries many requests at once: each request writes its line, then
+//! waits for the Session's reader task to hand it the reply with its id. The Extension answers
+//! in completion order, so a long `spawn` Exec never holds up an `info` behind it.
 
+use std::collections::HashMap;
 use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
 use std::time::Duration;
 
 use glmcp_protocol::log::Log;
@@ -13,7 +19,8 @@ use socket2::SockRef;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
+use tokio::task::JoinHandle;
 
 use crate::instances::InstanceSpec;
 
@@ -91,30 +98,147 @@ impl From<Failure> for ClientError {
     }
 }
 
-struct Conn {
-    lines: Lines<BufReader<OwnedReadHalf>>,
-    writer: OwnedWriteHalf,
+/// The reply a pending request expects. Another kind under its id means the stream is out of
+/// sync; an `Error` answers any request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Info,
+    Exec,
+    Rpt,
 }
 
-impl Conn {
-    /// Why this idle Session can no longer carry a request, if it can't. The protocol is
-    /// strictly request/reply, so between requests there is nothing to read: EOF or an error
-    /// means the game closed it (typically a restart: the Session belongs to an earlier Instance
-    /// run), and stray bytes mean it is out of sync.
-    fn stale(&mut self) -> Option<String> {
-        if !self.lines.get_ref().buffer().is_empty() {
-            return Some("unexpected data from game".into());
+impl Kind {
+    fn of(req: &Request) -> Kind {
+        match req {
+            Request::Info { .. } => Kind::Info,
+            Request::Exec { .. } => Kind::Exec,
+            Request::ReadRpt { .. } => Kind::Rpt,
+            Request::Hello { .. } => unreachable!("hello is sent by connect, not request"),
         }
-        // A real non-blocking peek, not tokio's cached readiness, which may not have seen the
-        // close yet.
-        let socket = SockRef::from(self.lines.get_ref().get_ref().as_ref());
-        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
-        match socket.peek(&mut byte) {
-            Ok(0) => Some("connection closed by game".into()),
-            Ok(_) => Some("unexpected data from game".into()),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => None,
-            Err(e) => Some(e.to_string()),
+    }
+
+    fn answered_by(self, resp: &Response) -> bool {
+        matches!(
+            (self, resp),
+            (_, Response::Error { .. })
+                | (Kind::Info, Response::Info { .. })
+                | (Kind::Exec, Response::Exec { .. })
+                | (Kind::Rpt, Response::Rpt { .. })
+        )
+    }
+}
+
+type Reply = Result<Response, ClientError>;
+
+/// The requests waiting for a reply on one Session, and why it closed once it has. A closed
+/// Session accepts no new requests.
+#[derive(Default)]
+struct Pending {
+    waiters: HashMap<u64, (Kind, oneshot::Sender<Reply>)>,
+    closed: Option<String>,
+}
+
+/// What a Session's reader task and its requests share.
+struct Shared {
+    pending: StdMutex<Pending>,
+    log: Log,
+    instance: String,
+}
+
+impl Shared {
+    fn pending(&self) -> MutexGuard<'_, Pending> {
+        // Nothing panics while holding this lock, and the map stays consistent if it did.
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn event(&self, line: impl FnOnce() -> String) {
+        self.log.event(|| format!("instance {}: {}", self.instance, line()));
+    }
+
+    /// Closes the Session once: records `why` and fails every pending request with
+    /// `error(why)`. Later calls do nothing.
+    fn close(&self, why: String, error: fn(String) -> ClientError) {
+        let waiters = {
+            let mut p = self.pending();
+            if p.closed.is_some() {
+                return;
+            }
+            p.closed = Some(why.clone());
+            std::mem::take(&mut p.waiters)
+        };
+        self.event(|| format!("session closed: {why}"));
+        for (_, (_, tx)) in waiters {
+            let _ = tx.send(Err(error(why.clone())));
         }
+    }
+
+    /// Registers a request about to be sent; fails when the Session already closed.
+    fn wait_for(&self, id: u64, kind: Kind) -> Result<oneshot::Receiver<Reply>, ClientError> {
+        let mut p = self.pending();
+        if let Some(why) = &p.closed {
+            return Err(ClientError::NotConnected(why.clone()));
+        }
+        let (tx, rx) = oneshot::channel();
+        p.waiters.insert(id, (kind, tx));
+        Ok(rx)
+    }
+
+    /// Hands one reply line to the request waiting for it.
+    fn route(&self, line: &str) {
+        let resp = match decode_line::<Response>(line) {
+            Ok(resp) => resp,
+            Err(e) => return self.close(format!("invalid reply: {e}"), ClientError::Protocol),
+        };
+        let Some(id) = resp.id() else {
+            // Answers no request (e.g. the Extension could not read one of ours): the stream
+            // cannot be trusted any more.
+            let why = format!("unexpected reply: {} without a request id", what(&resp));
+            return self.close(why, ClientError::Protocol);
+        };
+        let waiter = self.pending().waiters.remove(&id);
+        match waiter {
+            Some((kind, tx)) if kind.answered_by(&resp) => {
+                let _ = tx.send(Ok(resp));
+            }
+            Some((_, tx)) => {
+                let why = format!("unexpected reply: {} for request {id}", what(&resp));
+                let _ = tx.send(Err(ClientError::Protocol(why.clone())));
+                self.close(why, ClientError::Protocol);
+            }
+            // Its caller timed out or went away.
+            None => self.event(|| format!("late reply for request {id} dropped")),
+        }
+    }
+}
+
+/// Reads reply lines until the game closes the Session, routing each one by id.
+async fn read_replies(mut lines: Lines<BufReader<OwnedReadHalf>>, shared: Arc<Shared>) {
+    let why = loop {
+        match lines.next_line().await {
+            Ok(Some(line)) if line.trim().is_empty() => {}
+            Ok(Some(line)) => {
+                shared.route(&line);
+                if shared.pending().closed.is_some() {
+                    return;
+                }
+            }
+            Ok(None) => break "connection closed by game".to_string(),
+            Err(e) => break e.to_string(),
+        }
+    };
+    shared.close(why, ClientError::NotConnected);
+}
+
+/// Removes a request's pending entry however its wait ends: reply, timeout or the caller
+/// going away.
+struct Waiting<'a> {
+    shared: &'a Shared,
+    id: u64,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.shared.pending().waiters.remove(&self.id);
     }
 }
 
@@ -139,25 +263,80 @@ impl SendFailure {
     }
 }
 
-async fn send(conn: &mut Conn, req: &Request, wait: Duration) -> Result<Response, SendFailure> {
-    conn.writer.write_all(encode_line(req).as_bytes()).await.map_err(|e| SendFailure {
-        error: ClientError::NotConnected(e.to_string()),
-        written: false,
-    })?;
-    read_response(&mut conn.lines, wait).await.map_err(|error| SendFailure { error, written: true })
+/// One open Session. Many requests share it: each writes its line under `writer`, then waits
+/// for the reader task to route its reply.
+struct Session {
+    writer: Mutex<OwnedWriteHalf>,
+    shared: Arc<Shared>,
+    reader: JoinHandle<()>,
 }
 
-/// Lazily connected client for one game instance; one request at a time.
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.reader.abort();
+    }
+}
+
+impl Session {
+    /// Why this Session can no longer carry a request, if it can't: it closed, or the game
+    /// closed the socket and the reader task has not seen it yet. A game restart closes the
+    /// Session of the earlier Instance run; the real non-blocking peek sees that at once, before
+    /// an Exec is written into the dead Session and lost (an Exec that was written is never
+    /// sent again).
+    fn stale(&self) -> Option<String> {
+        if let Some(why) = &self.shared.pending().closed {
+            return Some(why.clone());
+        }
+        // A line being written means the Session is in use right now; that write, or the reader
+        // task, reports a close.
+        let Ok(writer) = self.writer.try_lock() else { return None };
+        let socket = SockRef::from(writer.as_ref());
+        let mut byte = [MaybeUninit::<u8>::uninit(); 1];
+        let why = match socket.peek(&mut byte) {
+            Ok(0) => "connection closed by game".to_string(),
+            // Bytes waiting are replies, the reader task's to read.
+            Ok(_) => return None,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return None,
+            Err(e) => e.to_string(),
+        };
+        let why = format!("stale (game restarted?): {why}");
+        self.shared.close(why.clone(), ClientError::NotConnected);
+        Some(why)
+    }
+
+    async fn send(&self, req: &Request, wait: Duration) -> Result<Response, SendFailure> {
+        let id = req.id().expect("only hello has no id");
+        let not_sent = |error| SendFailure { error, written: false };
+        let rx = self.shared.wait_for(id, Kind::of(req)).map_err(not_sent)?;
+        let _waiting = Waiting { shared: &self.shared, id };
+        let written = self.writer.lock().await.write_all(encode_line(req).as_bytes()).await;
+        if let Err(e) = written {
+            let error = ClientError::NotConnected(e.to_string());
+            self.shared.close(e.to_string(), ClientError::NotConnected);
+            return Err(not_sent(error));
+        }
+        let sent = |error| SendFailure { error, written: true };
+        match tokio::time::timeout(wait, rx).await {
+            Err(_) => Err(sent(ClientError::NoReply(wait.as_millis()))),
+            Ok(Ok(reply)) => reply.map_err(sent),
+            // The Session dropped its pending requests without answering: it is gone.
+            Ok(Err(_)) => Err(sent(ClientError::NotConnected("session closed".into()))),
+        }
+    }
+}
+
+/// Lazily connected client for one game instance; many requests at a time on one Session.
 pub struct GameClient {
     pub spec: InstanceSpec,
-    conn: Mutex<Option<Conn>>,
+    /// Locked only to check or replace the Session, never while a request waits.
+    session: Mutex<Option<Arc<Session>>>,
     next_id: AtomicU64,
     log: Log,
 }
 
 impl GameClient {
     pub fn new(spec: InstanceSpec) -> Self {
-        Self { spec, conn: Mutex::new(None), next_id: AtomicU64::new(1), log: Log::disabled() }
+        Self { spec, session: Mutex::new(None), next_id: AtomicU64::new(1), log: Log::disabled() }
     }
 
     /// Records this Instance's Sessions, Execs and failed requests in `log`.
@@ -172,12 +351,16 @@ impl GameClient {
     }
 
     pub async fn is_connected(&self) -> bool {
-        self.conn.lock().await.is_some()
+        self.session.lock().await.as_ref().is_some_and(|s| s.shared.pending().closed.is_none())
+    }
+
+    fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
     pub async fn info(&self) -> Result<Option<GameInfo>, ClientError> {
-        match self.request(&Request::Info, INFO_TIMEOUT).await {
-            Ok(Response::Info { info }) => Ok(info),
+        match self.request(&Request::Info { id: self.next_id() }, INFO_TIMEOUT).await {
+            Ok(Response::Info { info, .. }) => Ok(info),
             Ok(other) => {
                 let e = unexpected(&other);
                 self.event(|| format!("info failed: {e}"));
@@ -198,21 +381,13 @@ impl GameClient {
         mode: ExecMode,
         timeout_ms: u64,
     ) -> Result<ExecReply, ClientError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_id();
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
         let result = match self.request(&req, wait).await {
             Ok(Response::Exec {
-                id: rid,
-                exec_id,
-                ok,
-                result,
-                error,
-                duration_ms,
-                script_errors,
-            }) if rid == id => {
-                Ok(ExecReply { exec_id, ok, result, error, duration_ms, script_errors })
-            }
+                exec_id, ok, result, error, duration_ms, script_errors, ..
+            }) => Ok(ExecReply { exec_id, ok, result, error, duration_ms, script_errors }),
             Ok(other) => Err(Failure::Request(unexpected(&other))),
             Err(f) => Err(f),
         };
@@ -246,9 +421,9 @@ impl GameClient {
         pattern: Option<String>,
         lines: Option<u32>,
     ) -> Result<RptReply, ClientError> {
-        let req = Request::ReadRpt { exec, pattern, lines };
+        let req = Request::ReadRpt { id: self.next_id(), exec, pattern, lines };
         let result = match self.request(&req, READ_RPT_TIMEOUT).await {
-            Ok(Response::Rpt { file, text, truncated, notes }) => {
+            Ok(Response::Rpt { file, text, truncated, notes, .. }) => {
                 Ok(RptReply { file, text, truncated, notes })
             }
             Ok(other) => Err(Failure::Request(unexpected(&other))),
@@ -267,50 +442,47 @@ impl GameClient {
     }
 
     async fn request(&self, req: &Request, wait: Duration) -> Result<Response, Failure> {
-        let mut guard = self.conn.lock().await;
-        let mut reused = self.open_session(&mut guard).await?;
+        let (mut session, mut reused) = self.open_session().await?;
         loop {
-            let conn = guard.as_mut().expect("open_session leaves a Session");
-            let failed = match send(conn, req, wait).await {
+            let failed = match session.send(req, wait).await {
                 Ok(Response::Error { message, .. }) => {
                     return Err(Failure::Request(ClientError::Remote(message)));
                 }
                 Ok(resp) => return Ok(resp),
                 Err(failed) => failed,
             };
-            // Drop the Session: it is broken or out of sync.
-            self.event(|| format!("session closed: {}", failed.error));
-            *guard = None;
             // A reused Session can die between the staleness check and the send (the game
             // restarting at that moment), so a request that failed on one gets one more try on a
-            // new Session, when sending it again is safe.
+            // new Session, when sending it again is safe. A timeout or a bad reply fails only
+            // this request; the Session closed itself if the stream is no longer usable.
             if !(reused && failed.retry_safe(req)) {
                 return Err(Failure::Request(failed.error));
             }
             self.event(|| "retrying on a new session".into());
-            reused = self.open_session(&mut guard).await?;
+            (session, reused) = self.open_session().await?;
         }
     }
 
-    /// Makes sure `slot` holds a usable Session: keeps the current one unless it is stale,
-    /// otherwise opens a new one. Returns whether the Session was reused.
-    async fn open_session(&self, slot: &mut Option<Conn>) -> Result<bool, Failure> {
-        if let Some(conn) = slot {
-            match conn.stale() {
-                None => return Ok(true),
-                Some(why) => {
-                    self.event(|| format!("session closed: stale (game restarted?): {why}"));
-                    *slot = None;
-                }
+    /// A usable Session: the current one unless it is stale, otherwise a new one. Returns
+    /// whether the Session was reused. Concurrent callers wait here for one connect, not one
+    /// each.
+    async fn open_session(&self) -> Result<(Arc<Session>, bool), Failure> {
+        let mut slot = self.session.lock().await;
+        if let Some(session) = slot.as_ref() {
+            match session.stale() {
+                None => return Ok((session.clone(), true)),
+                // Its `session closed` line is already logged.
+                Some(_) => *slot = None,
             }
         }
         match self.connect().await {
-            Ok(conn) => {
+            Ok(session) => {
                 self.event(|| {
                     format!("session opened ({}, protocol {PROTOCOL_VERSION})", self.spec.addr)
                 });
-                *slot = Some(conn);
-                Ok(false)
+                let session = Arc::new(session);
+                *slot = Some(session.clone());
+                Ok((session, false))
             }
             Err(e) => {
                 // `e` never contains the Token: it is only ever sent, not echoed.
@@ -320,7 +492,7 @@ impl GameClient {
         }
     }
 
-    async fn connect(&self) -> Result<Conn, ClientError> {
+    async fn connect(&self) -> Result<Session, ClientError> {
         let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&self.spec.addr))
             .await
             .map_err(|_| {
@@ -328,20 +500,27 @@ impl GameClient {
             })?
             .map_err(|e| ClientError::NotConnected(format!("{}: {e}", self.spec.addr)))?;
         let _ = stream.set_nodelay(true);
-        let (r, writer) = stream.into_split();
-        let mut conn = Conn { lines: BufReader::new(r).lines(), writer };
+        let (r, mut writer) = stream.into_split();
+        let mut lines = BufReader::new(r).lines();
         let hello = Request::Hello { protocol: PROTOCOL_VERSION, token: self.spec.token.clone() };
-        conn.writer
+        writer
             .write_all(encode_line(&hello).as_bytes())
             .await
             .map_err(|e| ClientError::NotConnected(e.to_string()))?;
-        match read_response(&mut conn.lines, HELLO_TIMEOUT).await? {
-            Response::Hello { .. } => Ok(conn),
+        match read_response(&mut lines, HELLO_TIMEOUT).await? {
+            Response::Hello { .. } => {}
             Response::Error { message, protocol, product_version, .. } => {
-                Err(ClientError::Remote(refusal_text(message, protocol, product_version)))
+                return Err(ClientError::Remote(refusal_text(message, protocol, product_version)));
             }
-            other => Err(unexpected(&other)),
+            other => return Err(unexpected(&other)),
         }
+        let shared = Arc::new(Shared {
+            pending: StdMutex::default(),
+            log: self.log.clone(),
+            instance: self.spec.name.clone(),
+        });
+        let reader = tokio::spawn(read_replies(lines, shared.clone()));
+        Ok(Session { writer: Mutex::new(writer), shared, reader })
     }
 }
 
@@ -372,6 +551,7 @@ fn refusal_text(message: String, protocol: Option<u32>, product_version: Option<
     }
 }
 
+/// Reads the `hello` reply, before the reader task takes over the Session.
 async fn read_response(
     lines: &mut Lines<BufReader<OwnedReadHalf>>,
     wait: Duration,
@@ -384,15 +564,19 @@ async fn read_response(
     decode_line(&line).map_err(|e| ClientError::Protocol(format!("invalid reply: {e}")))
 }
 
-/// Names the reply without its contents: an Exec reply's result can be large or sensitive, and
+/// Names a reply without its contents: an Exec reply's result can be large or sensitive, and
 /// this text reaches the log file.
-fn unexpected(resp: &Response) -> ClientError {
-    let what = match resp {
+fn what(resp: &Response) -> String {
+    match resp {
         Response::Hello { .. } => "hello".to_string(),
-        Response::Info { .. } => "info".to_string(),
+        Response::Info { id, .. } => format!("info {id}"),
         Response::Exec { id, .. } => format!("exec {id}"),
-        Response::Rpt { .. } => "rpt".to_string(),
-        Response::Error { .. } => "error".to_string(),
-    };
-    ClientError::Protocol(format!("unexpected reply: {what}"))
+        Response::Rpt { id, .. } => format!("rpt {id}"),
+        Response::Error { id: Some(id), .. } => format!("error {id}"),
+        Response::Error { id: None, .. } => "error".to_string(),
+    }
+}
+
+fn unexpected(resp: &Response) -> ClientError {
+    ClientError::Protocol(format!("unexpected reply: {}", what(resp)))
 }

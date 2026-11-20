@@ -62,9 +62,9 @@ impl MockGame {
                             Some(refusal) => refusal,
                             None => Response::Hello { info: Some(game_info()) },
                         },
-                        Request::Info => Response::Info { info: Some(game_info()) },
-                        Request::ReadRpt { exec, pattern, lines } => {
-                            read_rpt_reply(exec, pattern, lines)
+                        Request::Info { id } => Response::Info { id, info: Some(game_info()) },
+                        Request::ReadRpt { id, exec, pattern, lines } => {
+                            read_rpt_reply(id, exec, pattern, lines)
                         }
                         Request::Exec { id, code, .. } => {
                             let (ok, out) = handler(&code);
@@ -104,12 +104,18 @@ const RPT_FILE: &str = "Arma3_x64_2026-11-19_10-00-00.rpt";
 /// Canned `ReadRpt` replies: pattern `missing` fails like the Extension with no RPT; otherwise
 /// the text echoes the filters (`exec` on a first line, when given), `lines: 1` sets
 /// `truncated`, and there is always one note.
-fn read_rpt_reply(exec: Option<String>, pattern: Option<String>, lines: Option<u32>) -> Response {
+fn read_rpt_reply(
+    id: u64,
+    exec: Option<String>,
+    pattern: Option<String>,
+    lines: Option<u32>,
+) -> Response {
     if pattern.as_deref() == Some("missing") {
-        return Response::error(None, NO_RPT);
+        return Response::error(Some(id), NO_RPT);
     }
     let exec = exec.map(|e| format!("exec={e:?}\n")).unwrap_or_default();
     Response::Rpt {
+        id,
         file: RPT_FILE.into(),
         text: format!("{exec}pattern={pattern:?}\nlines={lines:?} ñ"),
         truncated: lines == Some(1),
@@ -258,9 +264,9 @@ async fn game_dying_on(dies_on: fn(&Request) -> bool) -> (u16, Arc<AtomicUsize>,
                 }
                 let resp = match req {
                     Request::Hello { .. } => Response::Hello { info: Some(game_info()) },
-                    Request::Info => Response::Info { info: Some(game_info()) },
-                    Request::ReadRpt { exec, pattern, lines } => {
-                        read_rpt_reply(exec, pattern, lines)
+                    Request::Info { id } => Response::Info { id, info: Some(game_info()) },
+                    Request::ReadRpt { id, exec, pattern, lines } => {
+                        read_rpt_reply(id, exec, pattern, lines)
                     }
                     Request::Exec { id, .. } => Response::Exec {
                         id,
@@ -294,7 +300,7 @@ async fn exec_is_not_retried_once_it_was_sent() {
 /// `info` is read-only: when a reused Session dies under it, it is sent again on a new one.
 #[tokio::test]
 async fn info_is_retried_on_a_new_session() {
-    let (port, seen, task) = game_dying_on(|r| matches!(r, Request::Info)).await;
+    let (port, seen, task) = game_dying_on(|r| matches!(r, Request::Info { .. })).await;
     let c = client(port);
     c.read_rpt(None, None, None).await.unwrap();
     assert_eq!(c.info().await.unwrap(), Some(game_info()));
