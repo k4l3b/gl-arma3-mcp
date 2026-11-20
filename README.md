@@ -63,8 +63,10 @@ run `call GLMCP_fnc_init` in the Debug Console.
 ## Register in Claude Code
 
 ```powershell
-claude mcp add arma3 -- D:\path\to\gl-arma3-mcp\target\release\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
 ```
+
+`<path>` is the folder holding `glmcp-arma3-server.exe`: the root of the Release zip, or `target\release` in a build of your own.
 
 Tools Claude will see:
 
@@ -142,7 +144,8 @@ Other checks, all written to the RPT as `[GLMCP]` lines:
 
 ## Known limitations
 
-- Script errors fail an Exec only when they stop the code (a syntax error, or a runtime error that aborts the script). Errors the engine logs while the script carries on still come back as `"nil"` or an unexpected value; Claude can read them with `read_rpt` and the Exec's `exec:` id.
+- Script errors fail an Exec only when they stop the code (a syntax error, a runtime error that aborts the script, or an uncaught `throw`). Errors the code survives are listed after the result under `script errors:`, but the engine reports only the first error of each scope and never errors inside object event handlers, so some still show up only as `"nil"` or an unexpected value; Claude can read them with `read_rpt` and the Exec's `exec:` id.
+- An uncaught `throw` in a script your code `spawn`s breaks every later scheduled script until a preview starts from Eden or the mission restarts. While it lasts, every result and `get_game_info` carry a `warning:` saying so.
 - `call` mode does not allow suspension (`sleep`, `waitUntil`) and stops `while` loops after 10,000 iterations.
 - **Warning:** this is remote code execution inside the game. Do not expose the port to the Internet.
 
