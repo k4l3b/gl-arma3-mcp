@@ -1,6 +1,6 @@
 # Minimum version checks across Claude / MCP server / Addon / game
 
-Status: done
+Status: ready-for-agent
 
 Define a minimum version threshold between the MCP server, the Addon/Extension and the Arma 3 game version. Claude should know the game version so it knows which commands are available.
 
@@ -47,3 +47,11 @@ Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_ga
 **2026-11-19, Eden check part 3 (relaunched with the final PBO and DLL):** the loaded `GLMCP_fnc_init` is the new one (has the `addon-mismatch:` parsing, no `callExtension "version"`; e0); `ScriptError` EH id 1; RPT `[0.1.0]` and `ready -> ["listening:9500",0,0]` with no `WARNING`/`ERROR`. Eden → SP preview → Eden: one clean `ready` per context, `get_game_info` followed (`tempMissionSP`, `is_3den` false), and a syntax error failed fast with the engine's message in Eden (e1), preview (e2) and back in Eden (e3). The `WARNING`/`ERROR` branches of `fn_init.sqf` were only checked on a canned reply (part 2, e3), since a real drift or missing EH cannot be produced in this game.
 
 **2026-11-19, closing:** built in b45b108, 6f2458a, 047d260 (Eden check records in ac9afb6, 47cbcf3) on `feat/beta-06-version-compatibility`. `/code-review` was not run. The Eden check passed (parts 1–3). Left unverified, deliberately: a real Arma without the `ScriptError` EH and a real mismatched PBO; both paths were exercised through the `addon` command instead.
+
+**2026-11-20, `/code-review` (main...HEAD) and reopening:**
+
+- Status back to `ready-for-agent`: the planned "Addon/Extension mismatch (hand-edited PBO version)" check was replaced by faking the `addon` report (part 2), which `issue-tracker.md` does not allow for `done`. Pending: build a PBO whose `.hemtt/project.toml` version differs from `Cargo.toml`, relaunch, and check the RPT `WARNING` line and `get_game_info`'s `warning`.
+- Second deviation, deliberate: decisions 4 and 6 say the Addon reports its version and the EH "in `ready`". It uses a separate `addon` command sent just before `ready`, so an Addon and an Extension from different Releases still get through `ready`'s fixed argument list and the drift is reported instead of breaking it. An Addon older than that command reports nothing: drift ("reports no version"), and its EH is assumed present, since it predates the requirement.
+- Fixed: glossary wording in the README, CHANGELOG, `get_game_info` description and the refusal text ("the Instance runs Mod …", Game version, Product version; no "bridge"); the two version facts now travel as one `VersionChecks`, computed once per `ready` (`apply_to` names that it also gates Sessions); `start` renamed `apply_context`; `get_game_info`/`list_instances` share one `add_info`; `fn_init.sqf` no longer cuts the reply with a magic `[15]`.
+- Left, for the user to decide: the `mod_version` JSON key (the glossary avoids "Mod version"; renaming changes the tool output); the protocol check running before the token check, so a client without the token learns the Mod's Product version from a protocol refusal (order predates this branch; low risk on `127.0.0.1`); whether the Addon-vs-Extension comparison deserves an ADR next to ADR-0008.
+- Left, follow-ups outside this issue: `"glmcp" callExtension "version"` returns `""` from SQF, so the `version` command looks dead or shadowed by arma-rs; `game_version_text()` re-parses the raw text on each call (cheap, called per tool call).

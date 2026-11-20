@@ -338,7 +338,7 @@ async fn an_older_mod_is_named_with_what_to_update() {
     assert_eq!(
         m,
         format!(
-            "the game runs Mod 9.9.9 (protocol {}); this MCP server {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}: update the Mod (Steam Workshop)",
+            "the Instance runs Mod 9.9.9 (protocol {}); this MCP server {PRODUCT_VERSION} speaks protocol {PROTOCOL_VERSION}: update the Mod (Steam Workshop)",
             PROTOCOL_VERSION - 1
         )
     );
@@ -348,7 +348,7 @@ async fn an_older_mod_is_named_with_what_to_update() {
 async fn a_newer_mod_asks_to_update_the_mcp_server() {
     let m = refused_for_protocol(Some(PROTOCOL_VERSION + 1)).await;
     assert!(
-        m.starts_with(&format!("the game runs Mod 9.9.9 (protocol {})", PROTOCOL_VERSION + 1)),
+        m.starts_with(&format!("the Instance runs Mod 9.9.9 (protocol {})", PROTOCOL_VERSION + 1)),
         "{m}"
     );
     assert!(m.ends_with(": update the MCP server"), "{m}");
@@ -357,7 +357,7 @@ async fn a_newer_mod_asks_to_update_the_mcp_server() {
 #[tokio::test]
 async fn a_protocol_2_extension_is_an_older_mod() {
     let m = refused_for_protocol(None).await;
-    assert!(m.starts_with("the game runs an older Mod (protocol 2 or earlier)"), "{m}");
+    assert!(m.starts_with("the Instance runs an older Mod (protocol 2 or earlier)"), "{m}");
     assert!(m.ends_with(": update the Mod (Steam Workshop)"), "{m}");
 }
 

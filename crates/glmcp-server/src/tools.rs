@@ -161,7 +161,7 @@ impl ArmaServer {
     }
 
     #[tool(
-        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, the Arma 3 version (game) and the Mod and MCP server versions. A warning means the Mod is installed inconsistently. info is null when the game is at the main menu (no mission or editor loaded)."
+        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, the Game version (game), and the Product versions of the Mod (mod_version) and of this MCP server (mcp_server_version). A warning means the Mod is installed inconsistently. info is null when the game is at the main menu (no mission or editor loaded)."
     )]
     pub async fn get_game_info(
         &self,
@@ -174,8 +174,7 @@ impl ArmaServer {
         Ok(match client.info().await {
             Ok(info) => {
                 let mut out = json!({ "instance": client.spec.name });
-                add_versions(&mut out, info.as_ref());
-                out["info"] = json!(info);
+                add_info(&mut out, info.as_ref());
                 success(pretty(&out))
             }
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
@@ -221,8 +220,7 @@ impl ArmaServer {
                     let mut row = json!({
                         "name": client.spec.name, "addr": client.spec.addr, "connected": true
                     });
-                    add_versions(&mut row, info.as_ref());
-                    row["info"] = json!(info);
+                    add_info(&mut row, info.as_ref());
                     row
                 }
                 Err(e) => json!({
@@ -235,10 +233,10 @@ impl ArmaServer {
     }
 }
 
-/// The versions in words: the Game version, the Mod's and this MCP server's Product version, and
-/// a warning when the Addon does not match the Extension. The MCP server's version is there even
-/// at the main menu (no `info`).
-fn add_versions(out: &mut serde_json::Value, info: Option<&GameInfo>) {
+/// Adds the Game context (`info`, null at the main menu) and the versions in words: the Game
+/// version, the Mod's and this MCP server's Product version, and a warning when the Addon does
+/// not match the Extension. The MCP server's version is there even without `info`.
+fn add_info(out: &mut serde_json::Value, info: Option<&GameInfo>) {
     if let Some(info) = info {
         out["game"] = json!(info.game_version_text());
         out["mod_version"] = json!(info.product_version);
@@ -247,6 +245,7 @@ fn add_versions(out: &mut serde_json::Value, info: Option<&GameInfo>) {
     if let Some(why) = info.and_then(GameInfo::addon_mismatch) {
         out["warning"] = json!(why);
     }
+    out["info"] = json!(info);
 }
 
 fn pretty(v: &serde_json::Value) -> String {

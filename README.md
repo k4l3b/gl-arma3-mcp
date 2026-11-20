@@ -70,7 +70,7 @@ Tools Claude will see:
 
 | Tool | Description |
 |---|---|
-| `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, the Arma 3 version, and the Mod and MCP server versions. |
+| `get_game_info` | Mission, map, whether it is Eden (`is_3den`), server/dedicated, the Game version, and the Product versions of the Mod and the MCP server. |
 | `list_instances` | Configured instances and whether they are connected. |
 | `execute_sqf` | Runs SQF (`mode`: `call` by default, or `spawn` for `sleep`/`waitUntil`; `timeout_ms` defaults to 10000). Every result that reached the game, success or error, carries an `exec: e<n>` line with the Exec id, just before the `duration:` line. |
 | `read_rpt` | Returns the last lines of the instance's own RPT (`exec`: only one Exec's lines, e.g. `e42`; `pattern`: case-insensitive substring; `lines`: default 200, maximum 2000). Filters apply in that order. |
@@ -128,17 +128,17 @@ claude mcp add arma3 -- <path>\glmcp-arma3-server.exe --instance server=127.0.0.
 
 ## Versions
 
-The Mod (from Steam Workshop) and the MCP server (from GitHub) are updated separately. They work together when they speak the same protocol version, whatever their own versions; `get_game_info` shows both (`mod_version`, `mcp_server_version`). When they do not, every tool fails with what to update, e.g.:
+The Mod (from Steam Workshop) and the MCP server (from GitHub) are updated separately. They work together when they speak the same Protocol version, whatever their Product versions; `get_game_info` shows both (`mod_version`, `mcp_server_version`). When they do not, every tool fails with what to update, e.g.:
 
 ```
-instance "local": rejected by game: the game runs Mod 0.1.0 (protocol 2); this MCP server 0.2.0 speaks protocol 3: update the Mod (Steam Workshop)
+instance "local": rejected by game: the Instance runs Mod 0.1.0 (protocol 2); this MCP server 0.2.0 speaks protocol 3: update the Mod (Steam Workshop)
 ```
 
 Other checks, all written to the RPT as `[GLMCP]` lines:
 
-- The Addon and `glmcp_x64.dll` in one `@glmcp` folder must come from the same Release. If they do not (a half-finished update, files copied by hand), the bridge still works, but the RPT shows a `WARNING` and `get_game_info` a `warning`: reinstall the Mod.
+- The Addon and `glmcp_x64.dll` in one `@glmcp` folder must come from the same Release. If they do not (a half-finished update, files copied by hand), Sessions still open and Execs still run, but the RPT shows a `WARNING` and `get_game_info` a `warning`: reinstall the Mod.
 - An Arma 3 without the `ScriptError` event handler is refused: the RPT shows an `ERROR` and every tool fails with `game too old`.
-- The RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line shows the Mod's version.
+- The RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line shows the Mod's Product version.
 
 ## Known limitations
 
