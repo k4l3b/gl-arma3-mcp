@@ -53,9 +53,10 @@ GLMCP_frameEhId = addMissionEventHandler ["EachFrame", {
 private _ready = "glmcp" callExtension ["ready", _context];
 diag_log format ["[GLMCP] ready -> %1", _ready];
 // The reply's ";"-separated flags: "addon-mismatch:<the Extension's reason>" and "game-too-old".
+private _mismatchFlag = "addon-mismatch:";
 {
-    if (_x find "addon-mismatch:" == 0) then {
-        diag_log format ["[GLMCP] WARNING: %1", _x select [15]];
+    if (_x find _mismatchFlag == 0) then {
+        diag_log format ["[GLMCP] WARNING: %1", _x select [count _mismatchFlag]];
     };
     if (_x == "game-too-old") then {
         diag_log "[GLMCP] ERROR: this Arma 3 lacks the ScriptError event handler: every Session is refused; update Arma 3";

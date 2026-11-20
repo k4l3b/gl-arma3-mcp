@@ -356,14 +356,16 @@ fn refusal_text(message: String, protocol: Option<u32>, product_version: Option<
     let mod_version = product_version.unwrap_or_else(|| "?".into());
     match protocol {
         Some(p) if p > PROTOCOL_VERSION => {
-            format!("the game runs Mod {mod_version} (protocol {p}); {ours}: update the MCP server")
+            format!(
+                "the Instance runs Mod {mod_version} (protocol {p}); {ours}: update the MCP server"
+            )
         }
         Some(p) => format!(
-            "the game runs Mod {mod_version} (protocol {p}); {ours}: update the Mod (Steam \
+            "the Instance runs Mod {mod_version} (protocol {p}); {ours}: update the Mod (Steam \
              Workshop)"
         ),
         None => format!(
-            "the game runs an older Mod (protocol {} or earlier); {ours}: update the Mod (Steam \
+            "the Instance runs an older Mod (protocol {} or earlier); {ours}: update the Mod (Steam \
              Workshop)",
             PROTOCOL_VERSION - 1
         ),

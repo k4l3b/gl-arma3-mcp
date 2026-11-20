@@ -115,19 +115,48 @@ fn ready(
         is_multiplayer,
         is_3den,
     };
-    let mismatch = info.addon_mismatch();
-    let mut reply = start(ctx, &bridge, info, script_error_eh);
-    if let Some(why) = mismatch {
-        reply.push_str(&format!(";addon-mismatch:{why}"));
-    }
-    if !script_error_eh {
-        reply.push_str(";game-too-old");
-    }
-    reply
+    let checks = VersionChecks { addon_mismatch: info.addon_mismatch(), script_error_eh };
+    let reply = apply_context(ctx, &bridge, info, &checks);
+    format!("{reply}{}", checks.reply_flags())
 }
 
-/// Applies a new Game context: updates the running listener, or starts one.
-fn start(ctx: Context, bridge: &Bridge, info: GameInfo, script_error_eh: bool) -> String {
+/// What the version checks found at one `ready`.
+struct VersionChecks {
+    /// Why the Addon does not match this Extension, if it does not.
+    addon_mismatch: Option<String>,
+    /// Whether the Addon registered the `ScriptError` EH (ADR-0007).
+    script_error_eh: bool,
+}
+
+impl VersionChecks {
+    /// The flags `ready` appends to its reply for the Addon to write to the RPT.
+    fn reply_flags(&self) -> String {
+        let mut flags = String::new();
+        if let Some(why) = &self.addon_mismatch {
+            flags.push_str(&format!(";addon-mismatch:{why}"));
+        }
+        if !self.script_error_eh {
+            flags.push_str(";game-too-old");
+        }
+        flags
+    }
+
+    /// Records the findings in the log and sets whether the listener accepts Sessions: without
+    /// the `ScriptError` EH it refuses every one.
+    fn apply_to(&self, shared: &Shared) {
+        if let Some(why) = &self.addon_mismatch {
+            shared.log.event(|| format!("warning: {why}"));
+        }
+        if !self.script_error_eh {
+            shared.log.event(|| "ScriptError EH unavailable: every Session is refused".into());
+        }
+        shared.script_error_eh.store(self.script_error_eh, Ordering::Relaxed);
+    }
+}
+
+/// Applies a new Game context: updates the running listener, or starts one when none runs yet.
+/// Returns the reply's `listening:<port>` / `inactive:<why>` part.
+fn apply_context(ctx: Context, bridge: &Bridge, info: GameInfo, checks: &VersionChecks) -> String {
     let is_multiplayer = info.is_multiplayer;
     let is_server = info.is_server;
     let is_dedicated = info.is_dedicated;
@@ -141,7 +170,7 @@ fn start(ctx: Context, bridge: &Bridge, info: GameInfo, script_error_eh: bool) -
             let note = if allowed { String::new() } else { format!("; {REMOTE_CLIENT_DISABLED}") };
             format!("context changed, pending execs failed: {}{note}", describe_context(&info))
         });
-        log_versions(&a.shared, &info, script_error_eh);
+        checks.apply_to(&a.shared);
         *a.shared.info.write().unwrap() = Some(info);
         a.shared.pending.cancel_all("context changed");
         return if allowed {
@@ -182,7 +211,7 @@ fn start(ctx: Context, bridge: &Bridge, info: GameInfo, script_error_eh: bool) -
     log.event(|| format!("game context: {}", describe_context(&info)));
     let facts = ProcessFacts { rpt_dir: config.resolved_rpt_dir(&path), ..ProcessFacts::current() };
     let shared = Arc::new(Shared::new(config.token.clone(), log, facts));
-    log_versions(&shared, &info, script_error_eh);
+    checks.apply_to(&shared);
     *shared.info.write().unwrap() = Some(info);
     let addr = config.socket_addr(is_dedicated);
     match start_listener(addr, shared.clone(), Arc::new(ArmaLink(ctx))) {
@@ -199,18 +228,6 @@ fn start(ctx: Context, bridge: &Bridge, info: GameInfo, script_error_eh: bool) -
             format!("inactive:bind-failed:{e}")
         }
     }
-}
-
-/// Records the Addon/Extension drift and a missing `ScriptError` EH, and makes the listener
-/// refuse Sessions without the EH.
-fn log_versions(shared: &Shared, info: &GameInfo, script_error_eh: bool) {
-    if let Some(why) = info.addon_mismatch() {
-        shared.log.event(|| format!("warning: {why}"));
-    }
-    if !script_error_eh {
-        shared.log.event(|| "ScriptError EH unavailable: every Session is refused".into());
-    }
-    shared.script_error_eh.store(script_error_eh, Ordering::Relaxed);
 }
 
 /// One-line summary of a Game context for the log.
