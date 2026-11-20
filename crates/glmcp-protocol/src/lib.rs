@@ -106,7 +106,9 @@ impl GameInfo {
     }
 }
 
-/// Messages sent by the MCP server to the extension.
+/// Messages sent by the MCP server to the extension. Every request after `hello` carries an `id`
+/// that its reply echoes, so one Session can carry many requests at once and the replies, which
+/// come back in completion order, reach the right caller.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
@@ -121,15 +123,30 @@ pub enum Request {
         mode: ExecMode,
         timeout_ms: u64,
     },
-    Info,
+    Info {
+        id: u64,
+    },
     /// The tail of the Instance's own RPT. Filters stack in this order: `exec` (the lines
     /// between that Exec's markers), `pattern` (case-insensitive substring), `lines` (keep the
     /// last N; the Extension applies a default and a maximum).
     ReadRpt {
+        id: u64,
         exec: Option<String>,
         pattern: Option<String>,
         lines: Option<u32>,
     },
+}
+
+impl Request {
+    /// The id the reply echoes; `None` for `hello`.
+    pub fn id(&self) -> Option<u64> {
+        match self {
+            Request::Hello { .. } => None,
+            Request::Exec { id, .. } | Request::Info { id } | Request::ReadRpt { id, .. } => {
+                Some(*id)
+            }
+        }
+    }
 }
 
 /// Messages sent by the extension to the MCP server.
@@ -141,6 +158,7 @@ pub enum Response {
         info: Option<GameInfo>,
     },
     Info {
+        id: u64,
         info: Option<GameInfo>,
     },
     /// `exec_id` is the Extension's internal Exec id (`e<n>`), absent when the Exec was refused
@@ -162,12 +180,14 @@ pub enum Response {
     /// `truncated` says the size cap dropped earlier lines, `notes` are warnings for the reader.
     /// A failed read (e.g. no RPT found) is an `Error` instead.
     Rpt {
+        id: u64,
         file: String,
         text: String,
         truncated: bool,
         notes: Vec<String>,
     },
-    /// A refused request, or a refused `hello` (`id: None`). A refused `hello` also carries the
+    /// A refused request (the request's `id`), or a refused `hello` or undecodable line
+    /// (`id: None`). A refused `hello` also carries the
     /// refusing Extension's Protocol version and Product version; both are optional, so this
     /// shape stays readable across every Protocol version (ADR-0008).
     Error {
@@ -181,6 +201,18 @@ pub enum Response {
 }
 
 impl Response {
+    /// The request id this reply answers; `None` for `hello` and for an `Error` that answers
+    /// no request.
+    pub fn id(&self) -> Option<u64> {
+        match self {
+            Response::Hello { .. } => None,
+            Response::Error { id, .. } => *id,
+            Response::Info { id, .. } | Response::Exec { id, .. } | Response::Rpt { id, .. } => {
+                Some(*id)
+            }
+        }
+    }
+
     /// A plain `Error`, without the handshake fields.
     pub fn error(id: Option<u64>, message: impl Into<String>) -> Self {
         Response::Error { id, message: message.into(), protocol: None, product_version: None }
@@ -248,9 +280,10 @@ mod tests {
             Request::Hello { protocol: PROTOCOL_VERSION, token: Some("t".into()) },
             Request::Hello { protocol: PROTOCOL_VERSION, token: None },
             Request::Exec { id: 1, code: "1+1".into(), mode: ExecMode::Call, timeout_ms: 5 },
-            Request::Info,
-            Request::ReadRpt { exec: None, pattern: None, lines: None },
+            Request::Info { id: 2 },
+            Request::ReadRpt { id: 3, exec: None, pattern: None, lines: None },
             Request::ReadRpt {
+                id: 4,
                 exec: Some("e42".into()),
                 pattern: Some("Error \"ñ\"".into()),
                 lines: Some(20),
@@ -262,7 +295,8 @@ mod tests {
         let responses = vec![
             Response::Hello { info: Some(info()) },
             Response::Hello { info: None },
-            Response::Info { info: Some(info()) },
+            Response::Info { id: 1, info: Some(info()) },
+            Response::Info { id: 2, info: None },
             Response::Exec {
                 id: 2,
                 exec_id: Some("e42".into()),
@@ -282,12 +316,14 @@ mod tests {
                 script_errors: vec![],
             },
             Response::Rpt {
+                id: 5,
                 file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
                 text: "a\nb ñ".into(),
                 truncated: true,
                 notes: vec!["started with -noLogs".into()],
             },
             Response::Rpt {
+                id: 6,
                 file: "f.rpt".into(),
                 text: String::new(),
                 truncated: false,
@@ -346,9 +382,24 @@ mod tests {
     #[test]
     fn read_rpt_filters_are_optional_on_the_wire() {
         assert_eq!(
-            decode_line::<Request>("{\"op\":\"read_rpt\"}").unwrap(),
-            Request::ReadRpt { exec: None, pattern: None, lines: None }
+            decode_line::<Request>("{\"op\":\"read_rpt\",\"id\":1}").unwrap(),
+            Request::ReadRpt { id: 1, exec: None, pattern: None, lines: None }
         );
+    }
+
+    #[test]
+    fn every_request_after_hello_has_an_id_its_reply_echoes() {
+        assert_eq!(Request::Hello { protocol: 3, token: None }.id(), None);
+        assert_eq!(Request::Info { id: 7 }.id(), Some(7));
+        assert_eq!(
+            Request::ReadRpt { id: 8, exec: None, pattern: None, lines: None }.id(),
+            Some(8)
+        );
+        assert_eq!(encode_line(&Request::Info { id: 7 }), "{\"op\":\"info\",\"id\":7}\n");
+        assert_eq!(Response::Info { id: 7, info: None }.id(), Some(7));
+        assert_eq!(Response::error(Some(8), "x").id(), Some(8));
+        assert_eq!(Response::error(None, "x").id(), None);
+        assert_eq!(Response::Hello { info: None }.id(), None);
     }
 
     #[test]
@@ -448,7 +499,10 @@ mod tests {
 
     #[test]
     fn decode_tolerates_crlf() {
-        assert_eq!(decode_line::<Request>("{\"op\":\"info\"}\r\n").unwrap(), Request::Info);
+        assert_eq!(
+            decode_line::<Request>("{\"op\":\"info\",\"id\":1}\r\n").unwrap(),
+            Request::Info { id: 1 }
+        );
     }
 
     #[test]

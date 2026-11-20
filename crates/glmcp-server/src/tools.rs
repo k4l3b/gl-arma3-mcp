@@ -213,9 +213,21 @@ impl ArmaServer {
         description = "List the configured Arma 3 instances (e.g. local client and dedicated server), whether each one is reachable, and its game context."
     )]
     pub async fn list_instances(&self) -> Result<CallToolResult, McpError> {
+        // All at once: an unreachable Instance costs its connect timeout, not everyone's.
+        let queries: Vec<_> = self
+            .instances
+            .iter()
+            .map(|client| {
+                let client = client.clone();
+                tokio::spawn(async move { client.info().await })
+            })
+            .collect();
         let mut rows = Vec::new();
-        for client in self.instances.iter() {
-            let row = match client.info().await {
+        for (client, query) in self.instances.iter().zip(queries) {
+            let info = query
+                .await
+                .unwrap_or_else(|e| Err(ClientError::Protocol(format!("info task failed: {e}"))));
+            let row = match info {
                 Ok(info) => {
                     let mut row = json!({
                         "name": client.spec.name, "addr": client.spec.addr, "connected": true

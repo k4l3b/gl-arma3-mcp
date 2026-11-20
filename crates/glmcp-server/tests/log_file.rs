@@ -20,7 +20,7 @@ fn fake_instance() -> u16 {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
                 let resp = match decode_line::<Request>(&line).unwrap() {
                     Request::Hello { .. } => Response::Hello { info: Some(info()) },
-                    Request::Info => Response::Info { info: Some(info()) },
+                    Request::Info { id } => Response::Info { id, info: Some(info()) },
                     Request::Exec { id, .. } => Response::Exec {
                         id,
                         exec_id: Some("e1".into()),
@@ -30,7 +30,8 @@ fn fake_instance() -> u16 {
                         duration_ms: 1,
                         script_errors: vec![],
                     },
-                    Request::ReadRpt { .. } => Response::Rpt {
+                    Request::ReadRpt { id, .. } => Response::Rpt {
+                        id,
                         file: "Arma3_x64_2026-11-19_10-00-00.rpt".into(),
                         text: "rpt line".into(),
                         truncated: false,
@@ -171,7 +172,8 @@ fn log_dir_writes_one_file_with_metadata_and_stdout_stays_mcp() {
     assert!(has("instance local: exec 1 call timeout=10000ms ok"), "{text}");
     assert!(has("instance down: session failed"), "{text}");
     // Nothing was sent: the outcome is "not connected", the reason is on the session line.
-    assert!(has("instance down: exec 1 call timeout=10000ms not connected (no session)"), "{text}");
+    // Request ids are per Instance across all request kinds: `get_game_info` took 1.
+    assert!(has("instance down: exec 2 call timeout=10000ms not connected (no session)"), "{text}");
     assert!(has("unknown instance \"nope\""), "{text}");
     assert!(lines.last().is_some_and(|l| l.ends_with("stopped")), "{text}");
     assert!(!text.contains(TOKEN), "token leaked: {text}");
