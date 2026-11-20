@@ -9,7 +9,7 @@ From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, pr
 ## Goals
 
 1. **Singleplayer / Eden**: run Execs in the live mission (preview) and in the Eden editor (e.g. `create3DENEntity`, persisted in `mission.sqm`). *Validated by hand 2026-11-14.*
-2. **Dedicated server** (same PC or remote, Windows): the same Mod; Claude talks to a Game client and a Dedicated server at the same time.
+2. **Dedicated server** (same PC or remote, Windows): the same Mod; Claude talks to a Game client and a Dedicated server at the same time. *Same PC validated by hand 2026-11-19; remote access is checked under `.scratch/beta/issues/18-ssh-remote-access-guide.md`.*
 3. **Both Modes**: `call` (immediate) and `spawn` (may `sleep`/`waitUntil`; waits until it finishes or times out).
 4. **Feedback**: the return value plus bridge errors (timeout, not connected, unauthorized…), and the Instance's RPT.
 5. **Shareable**: the Mod will be shared, so defaults are safe from day one.
