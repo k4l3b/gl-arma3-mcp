@@ -1,6 +1,6 @@
 # Minimum version checks across Claude / MCP server / Addon / game
 
-Status: needs-triage
+Status: ready-for-agent
 
 Define a minimum version threshold between the MCP server, the Addon/Extension and the Arma 3 game version. Claude should know the game version so it knows which commands are available.
 
@@ -10,3 +10,20 @@ Define a minimum version threshold between the MCP server, the Addon/Extension a
 - `product_version` is Arma's own `productVersion`; the Mod's version is reported nowhere yet. Decided 2026-11-18 (branching strategy): one product version per Release, no per-component versions. `PROTOCOL_VERSION` is the compatibility contract between MCP server and Extension (they can drift, since the Mod comes from Workshop and the MCP server from GitHub), and the Extension should report the Mod version in `hello` / `get_game_info` so a mismatch reads clearly.
 - 2026-11-19 (Eden check of beta 04): the RPT shows `CallExtension loaded: glmcp (...glmcp_x64.dll) [0.0.0]` while the PBO line shows `0.1.0.0`. Arma reads the DLL's Windows file-version resource, which the build does not set; embedding the product version there would make the RPT readable too.
 - 2026-11-19 (from 14): Script error reporting needs the `ScriptError` mission EH. Today an Arma without it degrades to the old behaviour (`"nil"`/timeout) with one RPT line; once versions are enforced, make the EH a hard requirement. Its minimum Arma version is unverified (`config.cpp` already requires 2.18).
+
+## Decisions (grilling, 2026-11-19)
+
+Live check: Arma 3 `2.22.154089`, branch Stable; `productVersion` returns 9 elements (`["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]`, the 9th undocumented here). The `ScriptError` EH works on 2.22; its first version is still unknown (the wiki refuses automated fetches), and nothing is tested below 2.22.
+
+1. **Exact Protocol version match**, no ranges (ADR-0008).
+2. **`GameInfo` fields**: rename `product_version` → `game_version` (raw Arma array, kept on the wire); add `product_version` = the Extension's own Product version (`CARGO_PKG_VERSION`). `get_game_info` shows the Mod's and the MCP server's Product versions; the MCP server also sets MCP `serverInfo.version`. Different Product versions with the same Protocol version are not warned about.
+3. **Refusal names both sides**: a `hello` refusal is `Response::Error { id: None, message, protocol: Option, product_version: Option }`. The MCP server turns it into an actionable message: the side with the lower Protocol version is outdated, e.g. `Instance "local" runs Mod 0.1.0 (protocol 2); this MCP server 0.2.0 needs protocol 3: update the Mod from Workshop`. The handshake's shape is frozen (ADR-0008).
+4. **Addon ↔ Extension drift is reported, never refused**: the Addon passes its version (HEMTT `project.toml`) in `ready`; the Extension compares it with its own, writes its log file, flags the mismatch in `get_game_info`, and the Addon writes an RPT line when `ready` reports it.
+5. **Game version shown readably**: `get_game_info` formats e.g. `Arma 3 2.22.154089 (Stable, Windows x64)`. No per-version command table; Claude knows SQF history.
+6. **`ScriptError` EH is a hard requirement**, checked at runtime: if `addMissionEventHandler` returns -1, the Addon tells the Extension in `ready`, and the Extension refuses every Session with `game too old: Arma 3 <version> lacks the ScriptError event handler`. Drop the degraded path and update ADR-0007's "Without the EH" consequence.
+7. **`requiredVersion = 2.22`** in `config.cpp` (the version actually tested); README says older is untested.
+8. **DLL file version**: a `build.rs` stamps the Product version into the Windows file-version resource so the RPT shows `glmcp_x64.dll [0.2.0]`.
+9. **`PROTOCOL_VERSION` 2 → 3**, so the next Release is a minor bump (`docs/releasing.md`). CHANGELOG line under `## Unreleased`.
+10. Glossary: **Product version**, **Protocol version**, **Game version** added.
+
+Needs an Eden check (Addon + Extension game side): RPT DLL version line, `get_game_info` output, an Addon/Extension mismatch (hand-edited PBO version), and a protocol mismatch against an older MCP server build.
