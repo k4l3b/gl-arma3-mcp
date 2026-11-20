@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use glmcp_protocol::log::Log;
 use glmcp_protocol::{ExecMode, GameInfo, Request, Response, decode_line, encode_line};
 use glmcp_server::client::{ClientError, GameClient};
 use glmcp_server::instances::InstanceSpec;
@@ -212,11 +213,20 @@ async fn replies_in_reverse_order_reach_their_callers() {
     assert_eq!(game.sessions(), 1);
 }
 
-/// The timed-out Exec fails alone: the Session stays, and its late reply is dropped.
+/// The timed-out Exec fails alone: the Session stays, and its late reply is logged and dropped.
 #[tokio::test]
 async fn a_timeout_keeps_the_session() {
     let game = Game::start(honest).await;
-    let c = client(game.port);
+    let logs = tempfile::tempdir().unwrap();
+    let log = Log::open(logs.path(), "mcp", chrono::Local::now(), None).unwrap();
+    let c = Arc::new(
+        GameClient::new(InstanceSpec {
+            name: "local".into(),
+            addr: format!("127.0.0.1:{}", game.port),
+            token: None,
+        })
+        .with_log(log.clone()),
+    );
     // Waits 100 ms + the 2 s grace; the reply comes after 2.5 s.
     let r = exec(&c, "slow2500", 100).await.unwrap();
     assert!(matches!(r, Err(ClientError::NoReply(_))), "{r:?}");
@@ -225,6 +235,39 @@ async fn a_timeout_keeps_the_session() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(c.info().await.unwrap(), Some(info()));
     assert_eq!(game.sessions(), 1);
+    log.flush(Duration::from_secs(2));
+    let file = std::fs::read_dir(logs.path()).unwrap().next().unwrap().unwrap().path();
+    let text = std::fs::read_to_string(file).unwrap();
+    assert!(text.contains("instance local: late reply for request 1 dropped"), "{text}");
+    assert!(!text.contains("session closed"), "{text}");
+}
+
+/// A Session lost under a pending `info` (read-only, so safe to send again): the `info` gets
+/// one more try on a new Session and succeeds.
+#[tokio::test]
+async fn a_pending_info_is_retried_on_a_new_session() {
+    static INFOS: AtomicUsize = AtomicUsize::new(0);
+    fn script(req: &Request) -> Act {
+        match req {
+            // The first `info` waits, then the game dies under it.
+            Request::Info { .. } if INFOS.fetch_add(1, Ordering::SeqCst) == 0 => {
+                Act::Reply(Duration::from_secs(30), vec![])
+            }
+            _ => honest(req),
+        }
+    }
+    let game = Game::start(script).await;
+    let c = client(game.port);
+    exec(&c, "open", 10000).await.unwrap().unwrap();
+    let pending = {
+        let c = c.clone();
+        tokio::spawn(async move { c.info().await })
+    };
+    settle().await;
+    exec(&c, "die", 10000).await.unwrap().unwrap_err();
+    assert_eq!(pending.await.unwrap().unwrap(), Some(info()));
+    assert_eq!(INFOS.load(Ordering::SeqCst), 2);
+    assert_eq!(game.sessions(), 2);
 }
 
 /// Both pending Execs were written, so neither is sent again: the game may have run them.

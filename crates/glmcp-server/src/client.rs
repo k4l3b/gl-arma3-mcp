@@ -198,7 +198,10 @@ impl Shared {
         let waiter = self.pending().waiters.remove(&id);
         match waiter {
             Some((kind, tx)) if kind.answered_by(&resp) => {
-                let _ = tx.send(Ok(resp));
+                // Its caller timed out or went away just now.
+                if tx.send(Ok(resp)).is_err() {
+                    self.event(|| format!("late reply for request {id} dropped"));
+                }
             }
             Some((_, tx)) => {
                 let why = format!("unexpected reply: {} for request {id}", what(&resp));
@@ -211,7 +214,7 @@ impl Shared {
     }
 }
 
-/// Reads reply lines until the game closes the Session, routing each one by id.
+/// Reads reply lines until the Session closes, routing each one by id.
 async fn read_replies(mut lines: Lines<BufReader<OwnedReadHalf>>, shared: Arc<Shared>) {
     let why = loop {
         match lines.next_line().await {
@@ -278,9 +281,9 @@ impl Drop for Session {
 }
 
 impl Session {
-    /// Why this Session can no longer carry a request, if it can't: it closed, or the game
-    /// closed the socket and the reader task has not seen it yet. A game restart closes the
-    /// Session of the earlier Instance run; the real non-blocking peek sees that at once, before
+    /// Why this Session can no longer carry a request, if it can't: it closed, or the Extension
+    /// closed the socket and the reader task has not seen it yet. Restarting the Instance closes
+    /// the Session of the earlier Instance run; the real non-blocking peek sees that at once, before
     /// an Exec is written into the dead Session and lost (an Exec that was written is never
     /// sent again).
     fn stale(&self) -> Option<String> {
@@ -309,7 +312,14 @@ impl Session {
         let not_sent = |error| SendFailure { error, written: false };
         let rx = self.shared.wait_for(id, Kind::of(req)).map_err(not_sent)?;
         let _waiting = Waiting { shared: &self.shared, id };
-        let written = self.writer.lock().await.write_all(encode_line(req).as_bytes()).await;
+        let mut writer = self.writer.lock().await;
+        // The Session may have closed while this request waited for the writer (behind a large
+        // line); a closed Session takes no new lines, and nothing was sent yet.
+        if let Some(why) = &self.shared.pending().closed {
+            return Err(not_sent(ClientError::NotConnected(why.clone())));
+        }
+        let written = writer.write_all(encode_line(req).as_bytes()).await;
+        drop(writer);
         if let Err(e) = written {
             let error = ClientError::NotConnected(e.to_string());
             self.shared.close(e.to_string(), ClientError::NotConnected);
@@ -325,7 +335,7 @@ impl Session {
     }
 }
 
-/// Lazily connected client for one game instance; many requests at a time on one Session.
+/// Talks to one Instance over a Session opened on first use; many requests at a time share it.
 pub struct GameClient {
     pub spec: InstanceSpec,
     /// Locked only to check or replace the Session, never while a request waits.
@@ -443,6 +453,9 @@ impl GameClient {
 
     async fn request(&self, req: &Request, wait: Duration) -> Result<Response, Failure> {
         let (mut session, mut reused) = self.open_session().await?;
+        // Bounded: under concurrency the retry may land on a Session another request just
+        // opened, so `reused` alone does not stop a second retry.
+        let mut retried = false;
         loop {
             let failed = match session.send(req, wait).await {
                 Ok(Response::Error { message, .. }) => {
@@ -455,9 +468,10 @@ impl GameClient {
             // restarting at that moment), so a request that failed on one gets one more try on a
             // new Session, when sending it again is safe. A timeout or a bad reply fails only
             // this request; the Session closed itself if the stream is no longer usable.
-            if !(reused && failed.retry_safe(req)) {
+            if retried || !(reused && failed.retry_safe(req)) {
                 return Err(Failure::Request(failed.error));
             }
+            retried = true;
             self.event(|| "retrying on a new session".into());
             (session, reused) = self.open_session().await?;
         }
