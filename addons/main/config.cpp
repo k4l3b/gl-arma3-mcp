@@ -28,6 +28,7 @@ class CfgFunctions {
             class checkAborted {};
             class canary {};
             class checkCanary {};
+            class isLingering {};
         };
     };
 };

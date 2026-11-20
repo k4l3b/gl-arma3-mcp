@@ -24,12 +24,15 @@ private _order = [];
     if (_group < 0) then { _group = _codes pushBack _code; };
     _order pushBack [_group, _error select 2, _error select 3, _forEachIndex];
 } forEach _entries;
-private _lingering = (uiNamespace getVariable ["GLMCP_lingering", []]) param [0, []];
-_order = _order select { ((_entries select (_x select 3)) select 0) isNotEqualTo _lingering };
+_order = _order select { !([(_entries select (_x select 3)) select 0] call GLMCP_fnc_isLingering) };
 _order sort true;
 private _texts = _order apply {
     private _entry = _entries select (_x select 3);
     [_entry select 1, _entry select 2] call GLMCP_fnc_formatError
 };
-if (_more > 0) then { _texts pushBack format ["... and %1 more", _more]; };
+private _moreCount = 0;
+{
+    if !([_x select 0] call GLMCP_fnc_isLingering) then { _moreCount = _moreCount + (_x select 1); };
+} forEach _more;
+if (_moreCount > 0) then { _texts pushBack format ["... and %1 more", _moreCount]; };
 _texts

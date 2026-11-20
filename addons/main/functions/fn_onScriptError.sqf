@@ -15,7 +15,8 @@
  * Record per Exec: [entries, more, last]
  * - entries: up to 10 of [key, error, count], in firing order; repeats of the same error (same line,
  *   position, message and file) only raise count.
- * - more: how many firings did not fit in entries.
+ * - more: [key, count] of the firings that did not fit in entries, so GLMCP_fnc_formatEntries can leave
+ *   out re-reports of a Lingering throw the canary found later.
  * - last: the last error, used for a syntax error in the Exec's own compile.
  * A syntax error fires twice: the Exec's own compile is reported once (GLMCP_fnc_sendError), but a
  * failing `compile` inside the user's code shows as one entry x2.
@@ -31,15 +32,23 @@
 params ["_text", "_file", "_line", "_pos", "_content", "_stack"];
 
 private _key = [_line, _pos, _text, _file];
-if (_stack isEqualTo []) exitWith { call GLMCP_fnc_canary; };
-if (_key isEqualTo ((uiNamespace getVariable ["GLMCP_lingering", []]) param [0, []])) exitWith {};
-if (!isNil "GLMCP_canary" && {(GLMCP_canary select 2) isEqualTo []}) then {
-    private _i = _stack findIf {
+if (_stack isEqualTo []) exitWith {
+    GLMCP_orphanError = [_key, _text];
+    call GLMCP_fnc_canary;
+};
+// Learn before dropping: with a second throw lingering, the canary reports both.
+if (!isNil "GLMCP_canary") then {
+    private _canaryFrame = _stack findIf {
         private _locals = _x param [3, createHashMap];
         _locals isEqualType createHashMap && {"_glmcp_canary" in _locals}
     };
-    if (_i >= 0) then { (GLMCP_canary select 2) append [_key, _text]; };
+    (GLMCP_canary select 2) params ["_keys", "_texts"];
+    if (_canaryFrame >= 0 && {!(_key in _keys)}) then {
+        _keys pushBack _key;
+        _texts pushBack _text;
+    };
 };
+if ([_key] call GLMCP_fnc_isLingering) exitWith {};
 
 // stackTrace is ordered outermost first (fn_init, fn_exec, then the user's code), so the last
 // match is the innermost frame.
@@ -54,7 +63,7 @@ private _id = "";
 
 if (_id == "" || {!(_id in GLMCP_handles)}) exitWith {};
 
-private _record = GLMCP_errors getOrDefault [_id, [[], 0, []], true];
+private _record = GLMCP_errors getOrDefault [_id, [[], [], []], true];
 _record params ["_entries", "_more"];
 private _error = [_text, _file, _line, _pos, _content];
 private _i = _entries findIf { (_x select 0) isEqualTo _key };
@@ -65,7 +74,13 @@ if (_i >= 0) then {
     if (count _entries < 10) then {
         _entries pushBack [_key, _error, 1];
     } else {
-        _record set [1, _more + 1];
+        private _m = _more findIf { (_x select 0) isEqualTo _key };
+        if (_m >= 0) then {
+            private _over = _more select _m;
+            _over set [1, (_over select 1) + 1];
+        } else {
+            _more pushBack [_key, 1];
+        };
     };
 };
 _record set [2, _error];

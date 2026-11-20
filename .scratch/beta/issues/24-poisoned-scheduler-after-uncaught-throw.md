@@ -75,3 +75,16 @@ Commit 898d517 on `fix/beta-24-lingering-throw`: `GLMCP_fnc_canary` / `GLMCP_fnc
 - Not run yet: `/code-review`.
 - Pending: the Eden check (all 6 steps; needs the build installed in the Mod, Arma relaunched, and `live-mcp.ps1` rerun so the live MCP server renders the warning), the heavily modded preview, the Dedicated server check.
 - Not verified in the engine: that the canary's re-report firing arrives before the canary dies (when it does not, the text reads "unknown (the engine reported no text)"), and that `spawn` from inside the ScriptError EH works.
+
+### 2026-11-20 (code review)
+
+`/code-review` against `main`. Fixed:
+- The first `spawn` Exec after a throw missed the warning (its result went out before the EachFrame read the canary): the `isNil {}` finish path now calls `GLMCP_fnc_checkCanary` first.
+- Re-reports past the 10-entry cap showed as "... and N more": `more` now records [key, count], and `formatEntries` leaves out the Lingering throw's.
+- A second throw while one lingers: the canary learns every key its frame carries, learning before the drop; `GLMCP_lingering` holds [keys, text]. New `GLMCP_fnc_isLingering`.
+- A canary that dies without a firing of its own falls back on the last empty-stack firing's text, before "unknown".
+- Doc comment on `Shared::lingering_throw`, one read in `execute()`, `_canaryFrame` instead of `_i`.
+- Stray `.bak` files from the first commit removed.
+
+Left: positional SQF arrays (idiomatic, layouts documented in headers); lowercase "lingering throw" in Claude-facing prose.
+Still unverified in the engine: `spawn` inside the ScriptError EH, the canary's own firing arriving before it dies, and whether the canary always runs before the Exec in the same scheduler pass. Pending: all Eden checks, the modded preview, the Dedicated server.

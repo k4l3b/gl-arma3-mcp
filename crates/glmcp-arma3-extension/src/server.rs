@@ -63,6 +63,7 @@ impl Shared {
         Some(info)
     }
 
+    /// The engine's text of the active Lingering throw, if any (ADR-0009).
     pub fn lingering_throw(&self) -> Option<String> {
         self.lingering_throw.read().unwrap().clone()
     }
@@ -213,6 +214,8 @@ async fn execute(
                 format!("session {session} exec {id}{exec_id} {outcome} in {duration_ms} ms")
             });
             let exec_id = exec_id.map(String::from);
+            // Read once, so both arms carry the same snapshot.
+            let lingering_throw = shared.lingering_throw();
             match result {
                 Ok((r, script_errors)) => Response::Exec {
                     id,
@@ -222,7 +225,7 @@ async fn execute(
                     error: None,
                     duration_ms,
                     script_errors,
-                    lingering_throw: shared.lingering_throw(),
+                    lingering_throw,
                 },
                 Err(e) => Response::Exec {
                     id,
@@ -232,7 +235,7 @@ async fn execute(
                     error: Some(e),
                     duration_ms,
                     script_errors: Vec::new(),
-                    lingering_throw: shared.lingering_throw(),
+                    lingering_throw,
                 },
             }
         };
