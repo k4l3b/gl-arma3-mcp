@@ -4,7 +4,7 @@ class CfgPatches {
         author = "GravisLudum";
         units[] = {};
         weapons[] = {};
-        requiredVersion = 2.18;
+        requiredVersion = 2.22;
         requiredAddons[] = {"A3_Functions_F"};
     };
 };

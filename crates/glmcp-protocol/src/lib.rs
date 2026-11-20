@@ -5,8 +5,28 @@ pub mod log;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-/// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// Bumped on any incompatible change to the messages below. The `hello` request and its refusal
+/// keep their shape across every Protocol version (ADR-0008).
+pub const PROTOCOL_VERSION: u32 = 3;
+
+/// The Product version this crate was built with: the Mod's and the MCP server's are the same
+/// within one Release (ADR-0006).
+pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The `message` of a `hello` refused for its Protocol version. A protocol-2 Extension sent
+/// exactly this; later ones append the details.
+pub const PROTOCOL_MISMATCH: &str = "protocol mismatch";
+
+/// Whether two versions belong to the same Release, comparing only `major.minor.patch`: the
+/// Addon's PBO version has a fourth (build) number, and a Release candidate's `-rc.N` lives only
+/// in `Cargo.toml`.
+pub fn same_release(a: &str, b: &str) -> bool {
+    fn core(v: &str) -> Vec<&str> {
+        v.split(['-', '+']).next().unwrap_or("").split('.').take(3).collect()
+    }
+    let (a, b) = (core(a), core(b));
+    a.len() == 3 && a == b
+}
 
 /// How the SQF code is executed in the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,13 +51,59 @@ impl ExecMode {
 /// Game context reported by the addon through the `ready` command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameInfo {
+    /// The Game version as `str productVersion`, e.g.
+    /// `["Arma 3","Arma3",222,154089,"Stable",true,"Windows","x64",""]`.
+    pub game_version: String,
+    /// The Mod's Product version (the Extension's own).
     pub product_version: String,
+    /// The Addon's version from its PBO header (e.g. `0.2.0.0`); `None` when the Addon is too
+    /// old to report it.
+    pub addon_version: Option<String>,
     pub mission: String,
     pub world: String,
     pub is_server: bool,
     pub is_dedicated: bool,
     pub is_multiplayer: bool,
     pub is_3den: bool,
+}
+
+impl GameInfo {
+    /// The Game version for people, e.g. `Arma 3 2.22.154089 (Stable, Windows x64)`; the raw
+    /// text when it does not parse.
+    pub fn game_version_text(&self) -> String {
+        let Ok(serde_json::Value::Array(v)) = serde_json::from_str(&self.game_version) else {
+            return self.game_version.clone();
+        };
+        let (Some(name), Some(ver), Some(build)) =
+            (v.first().and_then(|x| x.as_str()), v.get(2).and_then(|x| x.as_u64()), v.get(3))
+        else {
+            return self.game_version.clone();
+        };
+        let mut text = format!("{name} {}.{:02}.{build}", ver / 100, ver % 100);
+        let text_at = |i: usize| v.get(i).and_then(|x| x.as_str()).unwrap_or("");
+        let platform = format!("{} {}", text_at(6), text_at(7));
+        let details: Vec<&str> =
+            [text_at(4), platform.trim()].into_iter().filter(|s| !s.is_empty()).collect();
+        if !details.is_empty() {
+            text.push_str(&format!(" ({})", details.join(", ")));
+        }
+        text
+    }
+
+    /// Why the Addon does not match the Extension, if it does not.
+    pub fn addon_mismatch(&self) -> Option<String> {
+        match &self.addon_version {
+            Some(a) if same_release(a, &self.product_version) => None,
+            Some(a) => Some(format!(
+                "Addon {a} does not match Extension {}: reinstall the Mod",
+                self.product_version
+            )),
+            None => Some(format!(
+                "Addon older than Extension {} (it reports no version): reinstall the Mod",
+                self.product_version
+            )),
+        }
+    }
 }
 
 /// Messages sent by the MCP server to the extension.
@@ -101,10 +167,34 @@ pub enum Response {
         truncated: bool,
         notes: Vec<String>,
     },
+    /// A refused request, or a refused `hello` (`id: None`). A refused `hello` also carries the
+    /// refusing Extension's Protocol version and Product version; both are optional, so this
+    /// shape stays readable across every Protocol version (ADR-0008).
     Error {
         id: Option<u64>,
         message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        product_version: Option<String>,
     },
+}
+
+impl Response {
+    /// A plain `Error`, without the handshake fields.
+    pub fn error(id: Option<u64>, message: impl Into<String>) -> Self {
+        Response::Error { id, message: message.into(), protocol: None, product_version: None }
+    }
+
+    /// A `hello` refusal that names this side's Protocol version and Product version.
+    pub fn refusal(message: impl Into<String>) -> Self {
+        Response::Error {
+            id: None,
+            message: message.into(),
+            protocol: Some(PROTOCOL_VERSION),
+            product_version: Some(PRODUCT_VERSION.into()),
+        }
+    }
 }
 
 /// Serializes a message as a single JSON line terminated by `\n`.
@@ -125,7 +215,10 @@ mod tests {
 
     fn info() -> GameInfo {
         GameInfo {
-            product_version: "[\"Arma 3\",\"Arma3\",220,152000]".into(),
+            game_version:
+                "[\"Arma 3\",\"Arma3\",222,154089,\"Stable\",true,\"Windows\",\"x64\",\"\"]".into(),
+            product_version: "0.2.0".into(),
+            addon_version: Some("0.2.0.0".into()),
             mission: "test".into(),
             world: "Altis".into(),
             is_server: true,
@@ -200,8 +293,9 @@ mod tests {
                 truncated: false,
                 notes: vec![],
             },
-            Response::Error { id: None, message: "unauthorized".into() },
-            Response::Error { id: Some(4), message: "x".into() },
+            Response::error(None, "unauthorized"),
+            Response::error(Some(4), "x"),
+            Response::refusal("protocol mismatch: ..."),
         ];
         for r in responses {
             assert_eq!(decode_line::<Response>(&encode_line(&r)).unwrap(), r);
@@ -258,8 +352,98 @@ mod tests {
     }
 
     #[test]
-    fn protocol_version_is_2() {
-        assert_eq!(PROTOCOL_VERSION, 2);
+    fn protocol_version_is_3() {
+        assert_eq!(PROTOCOL_VERSION, 3);
+    }
+
+    /// ADR-0008: the handshake keeps its shape, so either side of a Protocol version change
+    /// still reads the other's `hello` and refusal.
+    mod frozen_handshake {
+        use super::*;
+
+        /// The protocol-2 shapes, as an older MCP server or Extension decodes them.
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum V2Response {
+            Error { id: Option<u64>, message: String },
+        }
+
+        #[test]
+        fn hello_line_is_unchanged() {
+            let line = encode_line(&Request::Hello { protocol: 3, token: Some("t".into()) });
+            assert_eq!(line, "{\"op\":\"hello\",\"protocol\":3,\"token\":\"t\"}\n");
+        }
+
+        #[test]
+        fn an_older_mcp_server_reads_a_refusal() {
+            let line = encode_line(&Response::refusal("protocol mismatch: x"));
+            match decode_line::<V2Response>(&line).unwrap() {
+                V2Response::Error { id, message } => {
+                    assert_eq!(id, None);
+                    assert_eq!(message, "protocol mismatch: x");
+                }
+            }
+        }
+
+        #[test]
+        fn a_refusal_names_this_side() {
+            match decode_line::<Response>(&encode_line(&Response::refusal("m"))).unwrap() {
+                Response::Error { protocol, product_version, .. } => {
+                    assert_eq!(protocol, Some(PROTOCOL_VERSION));
+                    assert_eq!(product_version.as_deref(), Some(PRODUCT_VERSION));
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        #[test]
+        fn an_older_extensions_refusal_has_no_versions() {
+            let line = "{\"type\":\"error\",\"id\":null,\"message\":\"protocol mismatch\"}";
+            assert_eq!(
+                decode_line::<Response>(line).unwrap(),
+                Response::error(None, PROTOCOL_MISMATCH)
+            );
+        }
+
+        #[test]
+        fn a_plain_error_line_is_unchanged() {
+            assert_eq!(
+                encode_line(&Response::error(Some(4), "x")),
+                "{\"type\":\"error\",\"id\":4,\"message\":\"x\"}\n"
+            );
+        }
+    }
+
+    #[test]
+    fn same_release_compares_major_minor_patch() {
+        assert!(same_release("0.2.0.0", "0.2.0"));
+        assert!(same_release("0.2.0.0", "0.2.0-rc.1"));
+        assert!(same_release("0.2.0", "0.2.0"));
+        assert!(!same_release("0.1.0.0", "0.2.0"));
+        assert!(!same_release("0.2.1.0", "0.2.0"));
+        assert!(!same_release("", "0.2.0"));
+        assert!(!same_release("0.2", "0.2"));
+    }
+
+    #[test]
+    fn game_version_text_is_readable() {
+        assert_eq!(info().game_version_text(), "Arma 3 2.22.154089 (Stable, Windows x64)");
+        let short = GameInfo { game_version: "[\"Arma 3\",\"Arma3\",220,152000]".into(), ..info() };
+        assert_eq!(short.game_version_text(), "Arma 3 2.20.152000");
+        let odd = GameInfo { game_version: "weird".into(), ..info() };
+        assert_eq!(odd.game_version_text(), "weird");
+    }
+
+    #[test]
+    fn addon_mismatch_reports_drift_only() {
+        assert_eq!(info().addon_mismatch(), None);
+        let old = GameInfo { addon_version: Some("0.1.0.0".into()), ..info() };
+        assert_eq!(
+            old.addon_mismatch().as_deref(),
+            Some("Addon 0.1.0.0 does not match Extension 0.2.0: reinstall the Mod")
+        );
+        let silent = GameInfo { addon_version: None, ..info() };
+        assert!(silent.addon_mismatch().unwrap().contains("reports no version"));
     }
 
     #[test]

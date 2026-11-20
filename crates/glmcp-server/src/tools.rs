@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use glmcp_protocol::ExecMode;
 use glmcp_protocol::log::Log;
+use glmcp_protocol::{ExecMode, GameInfo, PRODUCT_VERSION};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
@@ -161,7 +161,7 @@ impl ArmaServer {
     }
 
     #[tool(
-        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, and the game version. info is null when the game is at the main menu (no mission or editor loaded)."
+        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, the Arma 3 version (game) and the Mod and MCP server versions. A warning means the Mod is installed inconsistently. info is null when the game is at the main menu (no mission or editor loaded)."
     )]
     pub async fn get_game_info(
         &self,
@@ -172,7 +172,12 @@ impl ArmaServer {
             Err(e) => return Ok(e),
         };
         Ok(match client.info().await {
-            Ok(info) => success(pretty(&json!({ "instance": client.spec.name, "info": info }))),
+            Ok(info) => {
+                let mut out = json!({ "instance": client.spec.name });
+                add_versions(&mut out, info.as_ref());
+                out["info"] = json!(info);
+                success(pretty(&out))
+            }
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
         })
     }
@@ -212,9 +217,14 @@ impl ArmaServer {
         let mut rows = Vec::new();
         for client in self.instances.iter() {
             let row = match client.info().await {
-                Ok(info) => json!({
-                    "name": client.spec.name, "addr": client.spec.addr, "connected": true, "info": info
-                }),
+                Ok(info) => {
+                    let mut row = json!({
+                        "name": client.spec.name, "addr": client.spec.addr, "connected": true
+                    });
+                    add_versions(&mut row, info.as_ref());
+                    row["info"] = json!(info);
+                    row
+                }
                 Err(e) => json!({
                     "name": client.spec.name, "addr": client.spec.addr, "connected": false, "error": e.to_string()
                 }),
@@ -222,6 +232,20 @@ impl ArmaServer {
             rows.push(row);
         }
         Ok(success(pretty(&serde_json::Value::Array(rows))))
+    }
+}
+
+/// The versions in words: the Game version, the Mod's and this MCP server's Product version, and
+/// a warning when the Addon does not match the Extension. The MCP server's version is there even
+/// at the main menu (no `info`).
+fn add_versions(out: &mut serde_json::Value, info: Option<&GameInfo>) {
+    if let Some(info) = info {
+        out["game"] = json!(info.game_version_text());
+        out["mod_version"] = json!(info.product_version);
+    }
+    out["mcp_server_version"] = json!(PRODUCT_VERSION);
+    if let Some(why) = info.and_then(GameInfo::addon_mismatch) {
+        out["warning"] = json!(why);
     }
 }
 
@@ -233,7 +257,7 @@ fn pretty(v: &serde_json::Value) -> String {
 impl ServerHandler for ArmaServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("glmcp-arma3-server", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("glmcp-arma3-server", PRODUCT_VERSION))
             .with_instructions(
             "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (Script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
         )
