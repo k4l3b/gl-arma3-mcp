@@ -88,3 +88,20 @@ Commit 898d517 on `fix/beta-24-lingering-throw`: `GLMCP_fnc_canary` / `GLMCP_fnc
 
 Left: positional SQF arrays (idiomatic, layouts documented in headers); lowercase "lingering throw" in Claude-facing prose.
 Still unverified in the engine: `spawn` inside the ScriptError EH, the canary's own firing arriving before it dies, and whether the canary always runs before the Exec in the same scheduler pass. Pending: all Eden checks, the modded preview, the Dedicated server.
+
+### 2026-11-20 (Eden check)
+
+Run by Claude over the live MCP link, Arma 3 2.22.154089 (Spanish UI), build f7cf0d5 (Addon, Extension and MCP server), Eden on VR, then an SP preview and back. Exec ids e0–e11 (one game launch).
+
+- Baseline (e0, e1): new Addon loaded, no Lingering throw; a `spawn` Exec with a taken `exitWith` returns.
+- `[] spawn { throw "LT24 ñ" }` (e2): detected with no `spawn` Exec, from the empty-stack firing alone (`spawn` from inside the ScriptError EH works). RPT: `[GLMCP] lingering throw active: Excepción no controlada: "LT24 ñ"`.
+- **1.** The next `call` Exec (e3) and `spawn` Exec (e4) carry the warning, `ñ` intact. Passed.
+- **2.** A `spawn` Exec with `sleep` and `apply`, no `exitWith` (e4): returns `[10,20]`. Passed.
+- **3.** A `spawn` Exec with a taken `exitWith` (e5): fails in 22 ms ("the code stopped, but the engine reported no error") with the warning. Passed.
+- **4.** e4 ran across frames, and no re-report appeared under `script errors:`. Passed.
+- **5.** `get_game_info` shows `info.lingering_throw` and `lingering_throw_warning`. Passed.
+- The canary's own firing (probe EH, e6/e7): exactly one firing whose stack holds `_glmcp_canary`, with the throw's text, before the canary died. So the key is learned from the canary, not only from the empty-stack fallback.
+- **6.** Eden → SP preview cleared it: no warning, and a taken `exitWith` worked (e8). A throw in the preview (`"LT24b"`, e9/e10) was detected. Preview → Eden kept it (`get_game_info`), and it was real: e11 died at its `exitWith` with the warning. Passed.
+- Not run: the user's heavily modded preview, and the Dedicated server (Q17).
+- Not exercised: a `spawn` Exec as the first thing after a throw with no empty-stack firing (the finish-path `checkCanary`); two throws lingering at once.
+- Arma left with `"LT24b"` lingering in Eden (cleared by starting a preview).
