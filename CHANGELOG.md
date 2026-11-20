@@ -19,6 +19,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - `get_game_info` and `list_instances` show the Game version in words (`game`, e.g. `Arma 3 2.22.154089 (Stable, Windows x64)`), the Product versions of the Mod (`mod_version`) and of the MCP server (`mcp_server_version`).
 - An Addon that does not match its `glmcp_x64.dll` (a half-finished update, files copied by hand) is reported: a `WARNING` line in the RPT and a `warning` in `get_game_info`; Sessions still open and Execs still run.
 - The RPT's `CallExtension loaded: glmcp` line shows the Mod's Product version instead of `[0.0.0]`.
+- A Lingering throw (an uncaught `throw` in a spawned script that breaks every later scheduled script) is detected: while it is active, every `execute_sqf` result and `get_game_info` carry a `warning:` with the thrown text and how to clear it, its re-reports stay out of `script errors:`, and a `spawn` Mode Exec's result still gets through.
 
 ### Changed
 

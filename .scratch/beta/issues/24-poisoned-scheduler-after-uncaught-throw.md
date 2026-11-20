@@ -1,6 +1,6 @@
 # A lingering throw breaks scheduled Execs
 
-Status: ready-for-agent
+Status: done
 
 An uncaught `throw` in a scheduled script puts the engine's scheduler into a broken state until the mission is reloaded. Every later scheduled script keeps re-reporting the same "unhandled exception", many times per frame, and those reports can kill unrelated `spawn` Execs or lose their results. 23 stops an Exec's own throws from causing this, but a throw in a script the user's code `spawn`s (or any other mod's script) still can. Decide whether the Addon should detect the broken state and tell Claude, and how.
 
@@ -66,3 +66,66 @@ Run by Claude over the live MCP link, Arma 3 2.22.154089, Mod 0.1.0, Eden on VR 
   - A throw in the preview broke it again (e24/e25), and preview → Eden **kept it**: the preview's `"LT2"` is re-reported in Eden (e26–e29), although Eden's globals were reset.
 - **Not checked**: a Dedicated server (15); whether re-opening the scenario in Eden clears it (23 says a reload did, e13); a heavily modded preview.
 - Arma was left broken in Eden after the spike (cleared by starting a preview).
+
+### 2026-11-20 (implementation)
+
+Commit 898d517 on `fix/beta-24-lingering-throw`: `GLMCP_fnc_canary` / `GLMCP_fnc_checkCanary` (state in `uiNamespace` `GLMCP_lingering`), `isNil {}` around `finishExec` in `spawn` Mode, re-reports dropped in `onScriptError` and `formatEntries`, the `lingering_throw` Extension command, the optional `lingering_throw` field in `GameInfo` and `Response::Exec`, the warning in `execute_sqf` results and `get_game_info` (`lingering_throw_warning`), ADR-0009, the ADR-0007 pointer, the `execute_sqf` description, CHANGELOG.
+
+- Passed: `check.ps1`, `build.ps1` (HEMTT linter).
+- Not run yet: `/code-review`.
+- Pending: the Eden check (all 6 steps; needs the build installed in the Mod, Arma relaunched, and `live-mcp.ps1` rerun so the live MCP server renders the warning), the heavily modded preview, the Dedicated server check.
+- Not verified in the engine: that the canary's re-report firing arrives before the canary dies (when it does not, the text reads "unknown (the engine reported no text)"), and that `spawn` from inside the ScriptError EH works.
+
+### 2026-11-20 (code review)
+
+`/code-review` against `main`. Fixed:
+- The first `spawn` Exec after a throw missed the warning (its result went out before the EachFrame read the canary): the `isNil {}` finish path now calls `GLMCP_fnc_checkCanary` first.
+- Re-reports past the 10-entry cap showed as "... and N more": `more` now records [key, count], and `formatEntries` leaves out the Lingering throw's.
+- A second throw while one lingers: the canary learns every key its frame carries, learning before the drop; `GLMCP_lingering` holds [keys, text]. New `GLMCP_fnc_isLingering`.
+- A canary that dies without a firing of its own falls back on the last empty-stack firing's text, before "unknown".
+- Doc comment on `Shared::lingering_throw`, one read in `execute()`, `_canaryFrame` instead of `_i`.
+- Stray `.bak` files from the first commit removed.
+
+Left: positional SQF arrays (idiomatic, layouts documented in headers); lowercase "lingering throw" in Claude-facing prose.
+Still unverified in the engine: `spawn` inside the ScriptError EH, the canary's own firing arriving before it dies, and whether the canary always runs before the Exec in the same scheduler pass. Pending: all Eden checks, the modded preview, the Dedicated server.
+
+### 2026-11-20 (Eden check)
+
+Run by Claude over the live MCP link, Arma 3 2.22.154089 (Spanish UI), build f7cf0d5 (Addon, Extension and MCP server), Eden on VR, then an SP preview and back. Exec ids e0–e11 (one game launch).
+
+- Baseline (e0, e1): new Addon loaded, no Lingering throw; a `spawn` Exec with a taken `exitWith` returns.
+- `[] spawn { throw "LT24 ñ" }` (e2): detected with no `spawn` Exec, from the empty-stack firing alone (`spawn` from inside the ScriptError EH works). RPT: `[GLMCP] lingering throw active: Excepción no controlada: "LT24 ñ"`.
+- **1.** The next `call` Exec (e3) and `spawn` Exec (e4) carry the warning, `ñ` intact. Passed.
+- **2.** A `spawn` Exec with `sleep` and `apply`, no `exitWith` (e4): returns `[10,20]`. Passed.
+- **3.** A `spawn` Exec with a taken `exitWith` (e5): fails in 22 ms ("the code stopped, but the engine reported no error") with the warning. Passed.
+- **4.** e4 ran across frames, and no re-report appeared under `script errors:`. Passed.
+- **5.** `get_game_info` shows `info.lingering_throw` and `lingering_throw_warning`. Passed.
+- The canary's own firing (probe EH, e6/e7): exactly one firing whose stack holds `_glmcp_canary`, with the throw's text, before the canary died. So the key is learned from the canary, not only from the empty-stack fallback.
+- **6.** Eden → SP preview cleared it: no warning, and a taken `exitWith` worked (e8). A throw in the preview (`"LT24b"`, e9/e10) was detected. Preview → Eden kept it (`get_game_info`), and it was real: e11 died at its `exitWith` with the warning. Passed.
+- Not run: the user's heavily modded preview, and the Dedicated server (Q17).
+- Not exercised: a `spawn` Exec as the first thing after a throw with no empty-stack firing (the finish-path `checkCanary`); two throws lingering at once.
+- Arma left with `"LT24b"` lingering in Eden (cleared by starting a preview).
+
+### 2026-11-20 (heavily modded preview)
+
+Run by Claude over the live link, the user's heavily modded configuration (about 23 mods: CBA, ACE, ACRE2, ZEN, OPTRE, CUP Terrains and others), SP preview on VR, build f7cf0d5. Exec ids e0–e4 (one game launch).
+
+- 34 scheduled scripts were running from the mods (`diag_activeScripts`, e0).
+- A probe ScriptError EH saw **no** firings in 20 s of play: this configuration's noise is RPT text (config "Updating base class" lines), not Script errors.
+- A `spawn` Exec with a taken `exitWith` after `sleep 20` (e1) returned. Its canary ran among the mod scripts, survived, and raised no warning.
+- An object-EH error (`Deleted` on a deleted can, e2) fired with a **1-frame stack**, not an empty one, so it started no canary. This differs from the note in `## Notes` that object-EH errors have empty stacks; it may depend on the EH.
+- An explicit canary (e4) survived; `get_game_info` showed no warning throughout.
+- Passed: no false warning. Not shown: an empty-stack firing that is not a throw (a false alarm through the EH trigger); the canary's survival covers what it would cost.
+- Probe EH removed; the preview was left running, with no Lingering throw.
+
+### 2026-11-20 (Dedicated server)
+
+Run by Claude over the live link: `arma3server_x64.exe` 2.22.154089 started by TADST (`-autoInit`, `persistent`), Mod copy `@gl-arma3-mcp-server` on build f7cf0d5, mission `gl-arma3-mcp-playground` on VR. Exec ids e0–e7 on `server` (one server launch).
+
+- `[] spawn { throw "LT24 server ñ" }` (e1). The `call` Exec 16 ms later (e2) did not have it yet, because the throw fires on the server's next frame. The RPT logs `lingering throw active` between e2 and e3, from the empty-stack trigger.
+- The next `spawn` Exec with a taken `exitWith` (e3) failed fast with the warning. A `spawn` Exec without one (e4) returned `[10,20]` with the warning. `get_game_info` showed it. English engine text, `ñ` intact. Passed.
+- **`"END1" call BIS_fnc_endMissionServer` (e5) did nothing while it lingered**: no context change, and the re-reports kept coming. The function's scheduled code is probably killed by the Lingering throw itself.
+- `endMission "END1"` (e6, unscheduled) ended the mission, and the persistent server restarted it. `ready` was followed by `[GLMCP] lingering throw cleared`, from the init canary. After that, a `spawn` Exec with a taken `exitWith` returned (e7). Passed: restarting the mission clears it on a Dedicated server.
+- Follow-up worth considering: the warning says "restarting the mission", but the usual `BIS_fnc_endMissionServer` does not work while a Lingering throw is active; `endMission` does.
+
+Every `## Checks` item has passed: `check.ps1`, `build.ps1`, the Eden check (6 steps), the heavily modded preview, and the Dedicated server. Never exercised: two throws lingering at once, and the finish-path `checkCanary` being the one to find the throw.

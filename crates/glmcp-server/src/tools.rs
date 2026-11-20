@@ -24,7 +24,7 @@ Modes:\n\
 - \"spawn\": scheduled. Allows `sleep`/`waitUntil`; the tool waits until the script finishes or `timeout_ms` expires (then the script is terminated).\n\
 \n\
 Notes:\n\
-- A syntax error, or a runtime error that stops the code, fails the tool with the Script errors the engine reported (line, position, message); so does an uncaught `throw`, with the thrown value (cut to about 16000 characters). An uncaught `throw` in a script your code `spawn`s cannot be caught for you and breaks every scheduled script until the mission is reloaded: wrap spawned code in `try`. Errors the code survives are listed after the result under `script errors:`; the result is still returned, but may be wrong. The engine reports only the first error of each scope (a `call {}`, a loop iteration, the code itself), when that scope ends, so the error that stopped the code may be any of those listed, or missing, and later errors in the same scope are not reported; errors inside object event handlers are never reported here. Some errors only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
+- A syntax error, or a runtime error that stops the code, fails the tool with the Script errors the engine reported (line, position, message); so does an uncaught `throw`, with the thrown value (cut to about 16000 characters). An uncaught `throw` in a script your code `spawn`s can't be caught for you; while it lingers, results carry a `warning:`, and any spawned script ends silently at its first taken `exitWith`/`breakOut`. Wrap spawned code in `try`. Errors the code survives are listed after the result under `script errors:`; the result is still returned, but may be wrong. The engine reports only the first error of each scope (a `call {}`, a loop iteration, the code itself), when that scope ends, so the error that stopped the code may be any of those listed, or missing, and later errors in the same scope are not reported; errors inside object event handlers are never reported here. Some errors only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
 - Prefer code without comments: they add nothing to an Exec and cost tokens. If present, `//` and `/* */` are blanked before compiling, so error lines and positions still match. Preprocessor directives (`#define`, `#include`, ...) are not supported.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
@@ -141,7 +141,13 @@ impl ArmaServer {
         Ok(match client.exec(code, mode, timeout_ms).await {
             Ok(r) => {
                 let exec = r.exec_id.as_ref().map(|e| format!("exec: {e}\n")).unwrap_or_default();
-                let trailer = format!("\n\n{exec}duration: {} ms", r.duration_ms);
+                // A Lingering throw (ADR-0009) often explains a failure, so it is on both.
+                let warning = r
+                    .lingering_throw
+                    .as_deref()
+                    .map(|t| format!("\n\n{}", lingering_throw_warning(t)))
+                    .unwrap_or_default();
+                let trailer = format!("{warning}\n\n{exec}duration: {} ms", r.duration_ms);
                 if r.ok {
                     // Survived Script errors go after the result, never inside it (ADR-0005).
                     let mut errors = String::new();
@@ -161,7 +167,7 @@ impl ArmaServer {
     }
 
     #[tool(
-        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, the Game version (game), and the Product versions of the Mod (mod_version) and of this MCP server (mcp_server_version). A warning means the Mod is installed inconsistently. info is null when the game is at the main menu (no mission or editor loaded)."
+        description = "Report the game context of an instance: mission, world (terrain), whether it is the Eden editor (is_3den), a server, a dedicated server or multiplayer, the Game version (game), and the Product versions of the Mod (mod_version) and of this MCP server (mcp_server_version). A warning means the Mod is installed inconsistently; lingering_throw_warning means an uncaught throw is breaking scheduled scripts. info is null when the game is at the main menu (no mission or editor loaded)."
     )]
     pub async fn get_game_info(
         &self,
@@ -257,7 +263,21 @@ fn add_info(out: &mut serde_json::Value, info: Option<&GameInfo>) {
     if let Some(why) = info.and_then(GameInfo::addon_mismatch) {
         out["warning"] = json!(why);
     }
+    if let Some(t) = info.and_then(|i| i.lingering_throw.as_deref()) {
+        out["lingering_throw_warning"] = json!(lingering_throw_warning(t));
+    }
     out["info"] = json!(info);
+}
+
+/// What Claude reads while a Lingering throw is active (ADR-0009): the engine's text, what it
+/// breaks, and how to clear it.
+pub fn lingering_throw_warning(text: &str) -> String {
+    format!(
+        "warning: a lingering throw is breaking scheduled scripts: {text}\n  \
+         Any taken exitWith/breakOut silently ends a spawned script (spawn Mode Execs included).\n  \
+         Clear it by starting a preview from Eden, or by restarting the mission; returning to \
+         Eden from a preview keeps it."
+    )
 }
 
 fn pretty(v: &serde_json::Value) -> String {

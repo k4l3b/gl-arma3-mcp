@@ -60,6 +60,7 @@ pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
         .command("ready", ready)
         .command("result", result)
         .command("script_error", script_error)
+        .command("lingering_throw", lingering_throw)
         .state(Arc::new(Bridge {
             config_dir,
             loaded_at: Local::now(),
@@ -114,6 +115,7 @@ fn ready(
         is_dedicated,
         is_multiplayer,
         is_3den,
+        lingering_throw: None,
     };
     let checks = VersionChecks { addon_mismatch: info.addon_mismatch(), script_error_eh };
     let reply = apply_context(ctx, &bridge, info, &checks);
@@ -279,6 +281,20 @@ fn script_error(ctx: Context, id: String, text: String) -> String {
             format!("error:{e}")
         }
     }
+}
+
+/// What the Addon's canary found (ADR-0009): the engine's text of the Lingering throw, or `""`
+/// once a canary survived. Every Exec result and the Game context carry it while it is active.
+fn lingering_throw(ctx: Context, text: String) -> &'static str {
+    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
+        return "error:no state";
+    };
+    let active = bridge.active.lock().unwrap();
+    let Some(a) = active.as_ref() else {
+        return "error:not listening";
+    };
+    a.shared.set_lingering_throw(Some(text).filter(|t| !t.is_empty()));
+    "ok"
 }
 
 #[cfg(test)]
@@ -566,6 +582,39 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    /// The Game context a new Session's `hello` carries.
+    fn hello_info(port: u16) -> GameInfo {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let hello = Request::Hello { protocol: PROTOCOL_VERSION, token: None };
+        stream.write_all(encode_line(&hello).as_bytes()).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        match decode_line::<Response>(&line).unwrap() {
+            Response::Hello { info: Some(info) } => info,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_lingering_throw_survives_a_context_change_until_a_canary_clears_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        write_config(dir.path(), port);
+        let ext = build_extension(Some(dir.path().into())).testing();
+        assert_eq!(ext.call("lingering_throw", Some(vec![q("x")])).0, "error:not listening");
+        ready(&ext, false, true);
+        assert_eq!(hello_info(port).lingering_throw, None);
+
+        assert_eq!(ext.call("lingering_throw", Some(vec![q("\"LT\" ñ")])).0, "ok");
+        assert_eq!(hello_info(port).lingering_throw.as_deref(), Some("\"LT\" ñ"));
+        // Preview -> Eden kept it (spike e26-e29).
+        ready(&ext, false, true);
+        assert_eq!(hello_info(port).lingering_throw.as_deref(), Some("\"LT\" ñ"));
+
+        assert_eq!(ext.call("lingering_throw", Some(vec![q("")])).0, "ok");
+        assert_eq!(hello_info(port).lingering_throw, None);
     }
 
     /// Connects, greets, sends one exec and returns a reader for the reply.
