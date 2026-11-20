@@ -227,6 +227,10 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail 'build.ps1 failed' }
 
     Write-Host '== zip' -ForegroundColor Cyan
+    # Only cmdlets and .NET calls from here to the zip: any error must stop the Release, never leave
+    # a zip missing a file (a locked or absent exe/DLL). Not native tools: under 'Stop', PowerShell 5.1
+    # turns their stderr progress into errors when output is redirected.
+    $ErrorActionPreference = 'Stop'
     $outDir = Join-Path $PSScriptRoot '.hemttout\release'
     $stage = Join-Path $outDir $baseName
     $zip = Join-Path $outDir "$baseName.zip"
@@ -246,6 +250,7 @@ try {
         }
     } finally { $archive.Dispose() }
     Remove-Item -Recurse -Force $stage
+    $ErrorActionPreference = 'Continue'
     Write-Host "Zip: $zip"
 
     if ($DryRun) {
@@ -268,12 +273,20 @@ try {
     if ($LASTEXITCODE -ne 0) {
         Fail "push failed; the release commit and $tag are local only. Retry with: git push --atomic origin $branch $tag  (or undo with: git tag -d $tag; git reset --hard HEAD~1)"
     }
+} catch {
+    # Without this, a thrown error (e.g. a locked zip) leaves the try block and the script
+    # carries on below it: past the dry-run exit, and on to the GitHub Release.
+    $ErrorActionPreference = 'Continue'
+    if ($committed) { Fail "stopped after the release commit: $_  (check whether $tag was pushed before retrying)" }
+    Fail "stopped before the release commit, nothing was committed or pushed: $_"
 } finally {
     if (-not $committed) {
         & git checkout --quiet -- $edited
         Remove-Item Env:\GLMCP_RELEASE -ErrorAction SilentlyContinue
     }
 }
+
+if ($DryRun -or -not $committed) { Fail 'internal: reached the GitHub Release without a pushed release commit' }
 
 Write-Host '== GitHub Release' -ForegroundColor Cyan
 $notesFile = Join-Path $outDir "$baseName.notes.md"
