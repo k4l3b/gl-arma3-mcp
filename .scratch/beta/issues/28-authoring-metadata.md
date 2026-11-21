@@ -45,7 +45,7 @@ The PNGs are committed under `art/` as the only source (added 2026-11-21; see "H
 - `logo_mcp_512.png` (user, 2026-11-21): the GravisLudum badge, unchanged, with an "MCP" tag overlay in the lower right. Committed as `art/picture.png`.
 - `art/logo.png`: that master downscaled to 128×128 (Lanczos).
 - `art/logo_over.png`: `logo.png` brightened with per-channel curves measured from the user's existing `logo_128.png` → `logo_128_over.png` pair, so the hover effect matches GravisLudum's other mods.
-- `art/workshop.png`: the badge at 700 px on a dark backdrop with a soft maroon glow, "GravisLudum Arma 3 MCP" (Times bold) and "Run SQF from Claude Code in a live Arma 3 game" (cyan) below.
+- `art/workshop.png`: designed by the user (badge on a dark red glow, metal title plate "GRAVISLUDUM ARMA 3 MCP", cyan "RUN SQF FROM CLAUDE CODE IN A LIVE ARMA 3 GAME"), scaled from 1254² to 1024² and reduced to a 256-colour PNG (≈470 KB, under the 1 MB Steam limit).
 
 ### Addon
 
