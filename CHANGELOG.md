@@ -6,6 +6,8 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ## Unreleased
 
+## 0.1.0-rc.3 - 2026-11-21
+
 ### Fixed
 
 - The 0.1.0-rc.2 zip shipped the 0.1.0-rc.1 `glmcp-arma3-server.exe` (`get_game_info` showed `mcp_server_version` 0.1.0-rc.1). Releases now rebuild the exe and the DLL from scratch and refuse to ship a binary whose version does not match.
