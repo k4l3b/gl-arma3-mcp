@@ -17,10 +17,11 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 ## Project docs
 
 - `docs/scope.md`: goals, non-goals and anti-goals. Read before proposing a new feature.
-- `README.md`: build, install, `glmcp.toml` keys, registering in Claude Code.
+- `README.md`: for contributors: components, build, checks, development.
+- `docs/user-guide.md`: for users: install, Arma 3 setup, `glmcp.toml` keys, MCP server flags, troubleshooting. Ships as `README.md` in the Release zip and in `@glmcp`, so links in it are `https://` or `#anchor` only (`check.ps1` enforces it).
 - `docs/releasing.md`: branches, versions, Release candidates and final Releases. Read before branching, merging or tagging.
 - `docs/live-eden-checks.md`: Claude driving a running Arma 3 through the `arma3` MCP tools. Read before an Eden check or an engine spike.
-- `CHANGELOG.md`: add a line under `## Unreleased` for every change a user can see.
+- `CHANGELOG.md`: add a line under `## Unreleased` for every change a user can see. When the change touches setup, a `glmcp.toml` key, an MCP server flag, a tool or a user-facing error, update `docs/user-guide.md` too.
 
 ## Rules
 

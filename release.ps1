@@ -246,7 +246,8 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $stage '@glmcp') | Out-Null
     Copy-Item -Recurse (Join-Path $PSScriptRoot '.hemttout\build\*') (Join-Path $stage '@glmcp')
     Copy-Item (Join-Path $PSScriptRoot 'target\release\glmcp-arma3-server.exe') $stage
-    Copy-Item (Join-Path $PSScriptRoot 'README.md') $stage
+    # The user guide build.ps1 put in the mod; the repo README is for contributors.
+    Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $stage
     Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $stage
     Copy-Item $notices $stage
     Copy-Item $notices (Join-Path $stage '@glmcp')
