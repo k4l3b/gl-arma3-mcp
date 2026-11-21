@@ -41,7 +41,7 @@ Requirements: Windows x64 and Arma 3 2.22 or later.
 
 In the Arma 3 Launcher:
 
-1. **Mods**: enable "GravisLudum Arma 3 MCP" (Workshop), or use *Add local mod* (*Add watched folder*) and pick the `@glmcp` folder from the zip.
+1. **Mods**: enable "GravisLudum Arma 3 MCP" (Workshop), or click **Local mod** (the folder icon with a `+`) and pick the `@glmcp` folder from the zip.
 2. **Parameters**:
    - **No Pause: on (required).** Without it, the Eden editor, its preview and single player pause as soon as the game window loses focus, and that is every time you switch to Claude Code. Quick code still runs, but anything that waits on game time (`sleep`, a trigger, a moving unit) stands still until you click back into the game, so Claude's request times out. Multiplayer never pauses.
    - **No Logs: off (required).** With No Logs the game writes no script errors to its log (the RPT), so Claude goes blind: it can't see why its code failed.
@@ -64,13 +64,21 @@ The game directory is the best place because Mod updates never touch it. With th
 
 ### 4. Register the MCP server in Claude Code
 
-In a terminal (PowerShell or Command Prompt), run, with your own folder in place of `C:\Tools\glmcp`:
+Open a terminal (PowerShell or Command Prompt) **in the folder you will start Claude Code in**, for example your mission folder, and run, with your own folder in place of `C:\Tools\glmcp`:
+
+```powershell
+claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+```
+
+This registers it for **that folder**: the `arma3` tools are available whenever you start Claude Code there, and not in other folders.
+
+**To have it everywhere**, add `-s user`: it registers it for your Windows user, so the `arma3` tools are available in **every Claude Code session, whatever folder you start it in**:
 
 ```powershell
 claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
 ```
 
-`-s user` registers it for your Windows user: the `arma3` tools are then available in **every Claude Code session, whatever folder you start it in** (each mission folder, for example). Without `-s user` they would exist only in the folder you ran the command in. Do this once; Claude Code starts the MCP server itself whenever it needs it.
+Either way, do this once; Claude Code starts the MCP server itself whenever it needs it. The rest of this guide shows the per-folder form; add `-s user` to any `claude mcp` command if that is how you registered it.
 
 ### 5. Check that it works
 
@@ -111,9 +119,9 @@ The game reads `glmcp.toml` when the first mission opens. Once the bridge is lis
 | `--instance <name>=<host>:<port>` | One game to talk to; repeat it for several (e.g. `local` and `server`). The first one is the default when Claude doesn't name one. Add `,token=<secret>` when that game's `glmcp.toml` sets `token`. |
 | `--log-dir <folder>` | Write the MCP server's own log file (connections, one line per request with its outcome, errors; never your code, results or the token). One file per run: `glmcp_mcp_<date>_<time>_<pid>.log`. A relative path starts at the folder you started `claude` in. |
 
-To change the options, register again: `claude mcp remove arma3 -s user`, then `claude mcp add` with the new ones.
+To change the options, register again from the same folder: `claude mcp remove arma3`, then `claude mcp add` with the new ones (with `-s user` on both if you registered it for your user).
 
-**One registration per project**: leave out `-s user` and run `claude mcp add` inside a project folder to register it for that folder only. With a relative `--log-dir logs`, each project then keeps its own logs.
+**Per folder or for your user**: a per-folder registration (the default) suits one project per folder: with a relative `--log-dir logs`, each project keeps its own logs. A `-s user` registration works in every folder, with one set of options for all of them.
 
 ### What Claude can do
 
@@ -151,8 +159,8 @@ The Mod only listens while a mission runs, so a server nobody has joined needs a
 5. Register both the game and the server (remove the old registration first):
 
 ```powershell
-claude mcp remove arma3 -s user
-claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
+claude mcp remove arma3
+claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
 ```
 
 Claude then picks the `server` instance for server-side code. When your game joins that server, the game itself stops running Claude's code: a client joined to a server never does (see [nothing runs while joined](#nothing-runs-while-im-joined-to-a-server)). Use the `server` instance.
@@ -163,7 +171,7 @@ Keep `bind = "127.0.0.1"` on the server, set a `token` in its `glmcp.toml`, and 
 
 ```powershell
 ssh -N -L 9501:127.0.0.1:9501 user@server
-claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
+claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
 ```
 
 The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature).
