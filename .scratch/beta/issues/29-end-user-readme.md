@@ -1,6 +1,6 @@
 # End-user README and install guide for the Release zip and the Mod
 
-Status: ready-for-agent
+Status: done
 
 Related: 18 (SSH guide, linked from Extended options), 27 (CHANGELOG in the zip; same zip layout), 17 (`keys/` in the zip), 28 (`mod.cpp`, links).
 
@@ -221,3 +221,12 @@ Commits on `docs/beta-29-user-guide`: `6038120` (the work), `24e9ab5` (review fi
   - The user's first-time read-through ending in `get_game_info`, which also confirms the Launcher labels: where No Pause, No Logs and BattlEye sit, and *Add local mod* vs *Add watched folder*.
   - The landing page linking to the guide (outside the repo).
   - The Mods-menu look of the new `mod.cpp` overview line.
+
+### 2026-11-21: release dry run and read-through passed
+
+- Release dry run, after PR #45 (`7019377`): `.\release.ps1 0.1.0-rc.2 -DryRun` passed on `main`, including the "user guide links" step. In the unpacked zip, the root `README.md` and `@glmcp\README.md` are byte-identical to `docs/user-guide.md`, and the working tree stayed clean.
+- First-time read-through by the user: passed. Two fixes came out of it.
+  - The Launcher button is **Local mod** (a folder icon with a `+`), not *Add local mod* / *Add watched folder*.
+  - Registration now leads with the per-folder form, run in the folder Claude Code will start in, and offers `-s user` as the way to get the tools in every folder. The user preferred this to `-s user` being the default (it reverses grilling Q13 / story 16). The Dedicated server and SSH commands follow the per-folder form; "add `-s user` if that is how you registered" covers the rest. CHANGELOG line updated.
+- The user found the rest right, including the Launcher parameters and the Mods-menu overview line.
+- Every `## Checks` item has passed. The landing page linking to the guide is the user's, outside the repo.
