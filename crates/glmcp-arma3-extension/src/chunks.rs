@@ -36,6 +36,7 @@ pub fn split_escaped(s: &str, max_escaped_bytes: usize) -> Vec<String> {
 pub enum ChunkError {
     IndexOutOfRange { index: u32, total: u32 },
     Duplicate(u32),
+    TotalOutOfRange(u32),
 }
 
 impl std::fmt::Display for ChunkError {
@@ -45,9 +46,17 @@ impl std::fmt::Display for ChunkError {
                 write!(f, "chunk index {index} out of range (total {total})")
             }
             ChunkError::Duplicate(i) => write!(f, "duplicate chunk {i}"),
+            ChunkError::TotalOutOfRange(total) => {
+                write!(f, "chunk total {total} out of range (1..={MAX_CHUNKS})")
+            }
         }
     }
 }
+
+/// Most chunks one result may come in. `total` comes from SQF and sizes an allocation, and a
+/// failed allocation aborts the game (ADR-0011), so it is capped: about 100 times the most a
+/// real result needs (SQF strings top out near 10 M characters, ~16 300 per chunk).
+pub const MAX_CHUNKS: u32 = 65_536;
 
 /// Reassembles chunks that may arrive out of order.
 #[derive(Debug)]
@@ -57,8 +66,12 @@ pub struct ChunkAssembler {
 }
 
 impl ChunkAssembler {
-    pub fn new(total: u32) -> Self {
-        Self { parts: vec![None; total as usize], received: 0 }
+    /// Fails for a `total` of 0 (it could never complete) or over [`MAX_CHUNKS`].
+    pub fn new(total: u32) -> Result<Self, ChunkError> {
+        if !(1..=MAX_CHUNKS).contains(&total) {
+            return Err(ChunkError::TotalOutOfRange(total));
+        }
+        Ok(Self { parts: vec![None; total as usize], received: 0 })
     }
 
     /// Stores a chunk; returns the full payload once every chunk has arrived.
@@ -118,7 +131,7 @@ mod tests {
 
     #[test]
     fn assembler_out_of_order() {
-        let mut a = ChunkAssembler::new(3);
+        let mut a = ChunkAssembler::new(3).unwrap();
         assert_eq!(a.push(2, "c".into()).unwrap(), None);
         assert_eq!(a.push(0, "a".into()).unwrap(), None);
         assert_eq!(a.push(1, "b".into()).unwrap(), Some("abc".into()));
@@ -126,9 +139,17 @@ mod tests {
 
     #[test]
     fn assembler_rejects_duplicate_and_out_of_range() {
-        let mut a = ChunkAssembler::new(2);
+        let mut a = ChunkAssembler::new(2).unwrap();
         a.push(0, "a".into()).unwrap();
         assert_eq!(a.push(0, "a".into()), Err(ChunkError::Duplicate(0)));
         assert_eq!(a.push(2, "x".into()), Err(ChunkError::IndexOutOfRange { index: 2, total: 2 }));
+    }
+
+    #[test]
+    fn assembler_rejects_a_total_out_of_range() {
+        assert_eq!(ChunkAssembler::new(0).unwrap_err(), ChunkError::TotalOutOfRange(0));
+        let over = ChunkAssembler::new(MAX_CHUNKS + 1).unwrap_err();
+        assert_eq!(over.to_string(), "chunk total 65537 out of range (1..=65536)");
+        assert!(ChunkAssembler::new(MAX_CHUNKS).is_ok());
     }
 }

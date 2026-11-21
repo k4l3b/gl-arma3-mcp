@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::oneshot;
 
 use crate::chunks::ChunkAssembler;
+use crate::guard;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -37,16 +38,14 @@ impl Pending {
     pub fn register(&self) -> (String, oneshot::Receiver<Outcome>) {
         let id = format!("e{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.map
-            .lock()
-            .unwrap()
+        guard::lock(&self.map)
             .insert(id.clone(), Entry { tx, assembly: None, script_errors: Vec::new() });
         (id, rx)
     }
 
     /// Stores one Script error the Exec survived; it is delivered with the result.
     pub fn push_script_error(&self, id: &str, text: String) -> Result<(), String> {
-        let mut map = self.map.lock().unwrap();
+        let mut map = guard::lock(&self.map);
         let entry = map.get_mut(id).ok_or_else(|| format!("unknown execution id {id}"))?;
         entry.script_errors.push(text);
         Ok(())
@@ -61,10 +60,12 @@ impl Pending {
         total: u32,
         data: String,
     ) -> Result<(), String> {
-        let mut map = self.map.lock().unwrap();
+        let mut map = guard::lock(&self.map);
         let entry = map.get_mut(id).ok_or_else(|| format!("unknown execution id {id}"))?;
-        let (expected, assembler) =
-            entry.assembly.get_or_insert_with(|| (total, ChunkAssembler::new(total)));
+        let (expected, assembler) = match &mut entry.assembly {
+            Some(assembly) => assembly,
+            empty => empty.insert((total, ChunkAssembler::new(total).map_err(|e| e.to_string())?)),
+        };
         if *expected != total {
             return Err(format!("chunk total changed from {expected} to {total}"));
         }
@@ -84,14 +85,20 @@ impl Pending {
     }
 
     pub fn remove(&self, id: &str) -> bool {
-        self.map.lock().unwrap().remove(id).is_some()
+        guard::lock(&self.map).remove(id).is_some()
     }
 
     pub fn cancel_all(&self, reason: &str) {
-        let drained: Vec<Entry> = self.map.lock().unwrap().drain().map(|(_, e)| e).collect();
+        let drained: Vec<Entry> = guard::lock(&self.map).drain().map(|(_, e)| e).collect();
         for entry in drained {
             let _ = entry.tx.send(Outcome::Aborted(reason.to_string()));
         }
+    }
+
+    /// Poisons the map, as a panic while holding it would.
+    #[cfg(test)]
+    pub fn poison(&self) {
+        guard::poison_mutex(&self.map);
     }
 }
 
@@ -169,6 +176,40 @@ mod tests {
         let (_b, mut rb) = p.register();
         p.cancel_all("context changed");
         assert_eq!(ra.try_recv().unwrap(), Outcome::Aborted("context changed".into()));
+        assert_eq!(rb.try_recv().unwrap(), Outcome::Aborted("context changed".into()));
+    }
+
+    #[test]
+    fn a_total_out_of_range_is_rejected_and_the_exec_stays_pending() {
+        let p = Pending::default();
+        let (id, mut rx) = p.register();
+        let err = p.push_chunk(&id, true, 0, 4_000_000_000, "a".into()).unwrap_err();
+        assert_eq!(err, "chunk total 4000000000 out of range (1..=65536)");
+        assert_eq!(
+            p.push_chunk(&id, true, 0, 0, "a".into()).unwrap_err(),
+            "chunk total 0 out of range (1..=65536)"
+        );
+        p.push_chunk(&id, true, 0, 1, "a".into()).unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Outcome::Ok { result: "a".into(), script_errors: vec![] }
+        );
+    }
+
+    #[test]
+    fn a_poisoned_map_keeps_working() {
+        let p = Pending::default();
+        let (id, mut rx) = p.register();
+        p.poison();
+        p.push_script_error(&id, "first".into()).unwrap();
+        p.push_chunk(&id, true, 0, 1, "nil".into()).unwrap();
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            Outcome::Ok { result: "nil".into(), script_errors: vec!["first".into()] }
+        );
+        let (_b, mut rb) = p.register();
+        assert!(!p.remove("e99"));
+        p.cancel_all("context changed");
         assert_eq!(rb.try_recv().unwrap(), Outcome::Aborted("context changed".into()));
     }
 }
