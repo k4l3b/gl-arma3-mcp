@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 /// Sends `initialize` and returns the reply's `serverInfo`.
-fn server_info() -> serde_json::Value {
+fn initialize_reply_server_info() -> serde_json::Value {
     let mut child = Command::new(env!("CARGO_BIN_EXE_glmcp-arma3-server"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -31,7 +31,7 @@ fn server_info() -> serde_json::Value {
 
 #[test]
 fn initialize_presents_the_product() {
-    let info = server_info();
+    let info = initialize_reply_server_info();
     assert_eq!(info["name"], "glmcp-arma3-server");
     assert_eq!(info["title"], "GravisLudum Arma 3 MCP");
     assert_eq!(info["websiteUrl"], "https://gravisludum.net.ar/gravisludum-arma-3-mcp/");
@@ -41,7 +41,7 @@ fn initialize_presents_the_product() {
 
 #[test]
 fn initialize_carries_the_logo_as_a_png_data_uri() {
-    let info = server_info();
+    let info = initialize_reply_server_info();
     let icons = info["icons"].as_array().unwrap();
     assert_eq!(icons.len(), 1);
     let icon = &icons[0];

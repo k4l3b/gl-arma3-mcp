@@ -81,9 +81,9 @@ Published Releases and Release candidates are never deleted or re-uploaded: that
 ## Where each Release goes
 
 - **Release candidates**: GitHub only, as pre-releases. Community testers download the zip.
-- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server.
+- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server (`https://github.com/k4l3b/gl-arma3-mcp/releases/latest`).
 
-Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, and paste that version's `CHANGELOG.md` section as the change notes.
+Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, with `art/workshop.png` as the preview image, and paste that version's `CHANGELOG.md` section as the change notes.
 
 ## Tester reports
 

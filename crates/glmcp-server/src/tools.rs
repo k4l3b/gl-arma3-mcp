@@ -296,7 +296,7 @@ fn server_info() -> Implementation {
         .with_description(
             "Lets Claude Code run SQF in a live Arma 3 game and read the result back.",
         )
-        .with_website_url("https://gravisludum.net.ar/gravisludum-arma-3-mcp/")
+        .with_website_url(env!("CARGO_PKG_HOMEPAGE"))
         .with_icons(vec![
             Icon::new(logo).with_mime_type("image/png").with_sizes(vec!["128x128".into()]),
         ])
