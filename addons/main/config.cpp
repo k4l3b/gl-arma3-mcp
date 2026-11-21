@@ -1,7 +1,9 @@
 class CfgPatches {
     class glmcp_main {
-        name = "GravisLudum Arma 3 MCP Server";
-        author = "GravisLudum";
+        name = "GravisLudum Arma 3 MCP";
+        author = "Kaleb @ GravisLudum";
+        authors[] = {"Kaleb @ GravisLudum"};
+        url = "https://gravisludum.net.ar/gravisludum-arma-3-mcp/";
         units[] = {};
         weapons[] = {};
         requiredVersion = 2.22;

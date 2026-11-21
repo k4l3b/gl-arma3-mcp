@@ -1,4 +1,4 @@
-# GravisLudum Arma 3 MCP Server — extension configuration.
+# GravisLudum Arma 3 MCP — Extension configuration.
 # Copy this file as "glmcp.toml" next to glmcp_x64.dll (mod folder)
 # or into the game directory to ENABLE the bridge. Without that file the extension opens no port.
 

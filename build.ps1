@@ -14,6 +14,14 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Arma 3 64-bit loads "<name>_x64.dll" for callExtension "<name>".
 Copy-Item -Force target\release\glmcp_arma3_extension.dll glmcp_x64.dll
 
+# Mod art for the Launcher and menus (mod.cpp). HEMTT's own PAA conversion only covers addons/.
+# The converter refuses to overwrite (and still exits 0), so stale art would ship: delete it first.
+foreach ($art in 'logo', 'logo_over', 'picture') {
+    Remove-Item -Force -ErrorAction SilentlyContinue "${art}_ca.paa"
+    hemtt utils paa convert "art\$art.png" "${art}_ca.paa"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
 hemtt build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

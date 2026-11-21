@@ -1,6 +1,6 @@
 # Branching and releasing
 
-How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`.
+How work reaches `main`, and how Releases and Release candidates are frozen. The why is in ADR-0006. Vocabulary: `GLOSSARY.md`. Code: <https://github.com/k4l3b/gl-arma3-mcp>.
 
 ## Branches
 
@@ -52,7 +52,7 @@ Every patch goes through a Release candidate too. `patch` runs from `main` when 
 1. Refuse unless the tree is clean, the branch is `main` or `release/x.y`, and it is up to date with `origin`.
 2. Refuse unless the version is `x.y.z` or `x.y.z-rc.N` and higher than the last tag (on `release/x.y`, the last `x.y.*` tag). For a final, refuse unless its last RC exists and HEAD is identical to it.
 3. Set the version in `Cargo.toml`, `Cargo.lock` and `.hemtt/project.toml`. In `CHANGELOG.md`, a Release candidate turns `## Unreleased` into `## <version> - <date>` (refused if it is empty); a final merges the sections of its RCs into one `## <version> - <date>` that replaces them (each RC's notes stay on its GitHub pre-release).
-4. Run `check.ps1` and `build.ps1`; build `.hemttout/release/glmcp-<version>.zip`.
+4. Run `check.ps1` and `build.ps1`; generate `THIRD-PARTY-NOTICES.md` with `cargo about` (from `Cargo.lock` and `about.toml`); build `.hemttout/release/glmcp-<version>.zip`.
 5. Commit `Release <version>`, create the annotated tag `v<version>`, push both.
 6. `gh release create v<version>` with the zip and that changelog section as notes; `--prerelease` for a Release candidate.
 
@@ -61,12 +61,18 @@ Every patch goes through a Release candidate too. `patch` runs from `main` when 
 ```
 glmcp-<version>.zip
 ├── README.md
+├── LICENSE
+├── THIRD-PARTY-NOTICES.md
 ├── glmcp-arma3-server.exe
 └── @glmcp/
     ├── addons/glmcp_main.pbo
     ├── keys/              (if signed, see .scratch/beta/issues/17-pbo-signing.md)
     ├── glmcp_x64.dll
     ├── glmcp.example.toml
+    ├── mod.cpp            (name, author, logos and Website link for the Launcher and menus)
+    ├── logo_ca.paa, logo_over_ca.paa, picture_ca.paa
+    ├── LICENSE
+    ├── THIRD-PARTY-NOTICES.md
     └── README.md
 ```
 
@@ -75,9 +81,9 @@ Published Releases and Release candidates are never deleted or re-uploaded: that
 ## Where each Release goes
 
 - **Release candidates**: GitHub only, as pre-releases. Community testers download the zip.
-- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server.
+- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server (`https://github.com/k4l3b/gl-arma3-mcp/releases/latest`).
 
-Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, and paste that version's `CHANGELOG.md` section as the change notes.
+Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, with `art/workshop.png` as the preview image, and paste that version's `CHANGELOG.md` section as the change notes.
 
 ## Tester reports
 
