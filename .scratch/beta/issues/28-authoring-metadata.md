@@ -86,3 +86,16 @@ The PNGs are committed under `art/` as the only source (added 2026-11-21; see "H
 - `hemtt publish` (HEMTT ≥ 1.20) also writes and reuses `publishedid` in `meta.cpp` but sets no preview image; the manual Publisher in `releasing.md` stays.
 - Unconfirmed from primary sources: which `mod.cpp` fields the Launcher shows beyond `author`; whether `overviewPicture`/`overviewText` work in `mod.cpp` (not used here); Workshop preview pixel size (1024×1024 is our pick); whether the Publisher reuses `meta.cpp` on update.
 - Sources: BI wiki Mod Presentation, Mod.cpp/bin File Format, ImageToPAA, Arma 3: meta.cpp, Arma 3: Publisher; hemtt.dev configuration and HEMTT source (v1.23.1); Steamworks ISteamUGC; MCP spec 2025-11-25 (icons); winresource 0.1.34 source.
+
+## Comments
+
+### 2026-11-21: implemented (`/implement`), from `506093c`
+
+Commits on `feat/beta-28-authoring-metadata`: `2c1356d` (the work), `2c08dbf` (review fixes).
+
+- Done: `mod.cpp`, `LICENSE`, `CfgPatches` `name`/`author`/`authors[]`/`url`, HEMTT `author` and `[files] include` for the `.paa`s, `build.ps1` PAA conversion (deletes the old `.paa` first: `hemtt utils paa convert` refuses to overwrite yet exits 0, so edited art would otherwise ship stale), Cargo `authors`/`homepage`/`repository` (+ `publish = false`, so cargo-about leaves our own crates out of the notices), DLL version resource (`build.rs`, winresource; also sets `OriginalFilename = glmcp_x64.dll`), `serverInfo` title/description/website/icon (tested in `crates/glmcp-server/tests/server_info.rs` against the real binary), `about.toml` allowlist + `about.hbs`, `check.ps1` licence step, `release.ps1` notices + `LICENSE` in the zip, README/releasing/CHANGELOG.
+- cargo-about installs with `cargo install cargo-about --locked --features cli` (without `--features cli` no binary is installed); README says so.
+- Checks passed: `check.ps1` (incl. the allowlist; removing Apache-2.0 from it makes cargo-about exit 1); `build.ps1` output has `mod.cpp`, `LICENSE`, the three `.paa`, the PBO and the DLL; DLL Properties → Details shows ProductName, FileDescription, CompanyName, `© 2026 GravisLudum` and 0.1.0-rc.1; `initialize` carries `title`, `description`, `websiteUrl` and the icon.
+- `/code-review`: no hard violations, no wrong implementations. Fixed: the Workshop note in `releasing.md` now gives the Release link and says to use `art/workshop.png` as preview; `tools.rs` takes the website from `CARGO_PKG_HOMEPAGE`; the test helper was renamed. Left: the URL/name/author still appear as literals in `mod.cpp`, `config.cpp` and HEMTT (no cheap way to share them with the Rust side); `main.rs` line 1 keeps "MCP Server", because it describes the MCP server itself; ADR-0010 says the "exe embeds the logo as its icon", which this issue implements as the `serverInfo` data-URI icon, not a Windows exe icon resource (the user can say whether the exe should get one too).
+- Not run: `release.ps1 -DryRun` (refuses off `main`); run it after the merge to check the notices step and the zip layout.
+- Pending: the Eden check (relaunch Arma with the new build; Launcher name, author and logo; main-menu logo and mouse-over; Mods menu picture, overview and the Website button); the manual GitHub repo description and Website field; after `0.1.0` final is first uploaded, commit `meta.cpp` and add that step to `docs/releasing.md`.
