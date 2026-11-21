@@ -1,6 +1,6 @@
 # No panic inside the Extension may crash Arma
 
-Status: ready-for-agent
+Status: done
 
 If a thread panics while holding a lock, the next `.lock().unwrap()` panics too, and a panic on the game thread can crash Arma. Unlikely with code this simple, but worth hardening for beta.
 
@@ -34,9 +34,26 @@ Grilled 2026-11-21: the scope grew from lock poisoning to "a command never takes
 
 ## Checks
 
-- [ ] Unit tests: each shared lock poisoned by a panicking thread, then `result`/`ready`/`lingering_throw` still reply normally through the arma-rs test harness.
-- [ ] Unit test: a forced panic inside a command gives an `error:panic:` reply (and `inactive:panic:` for `ready`).
-- [ ] Unit tests: `total = 0` and `total = 65_537` are rejected without allocating.
-- [ ] `.\check.ps1` passes; `.\build.ps1` produces the PBO and DLL.
-- [ ] CHANGELOG line under `## Unreleased`: "A panic inside the Extension no longer crashes Arma; the command replies with an error instead."
-- [ ] Eden smoke check over the live link after relaunching Arma: `get_game_info` and an `execute_sqf` round trip still work.
+- [x] Unit tests: each shared lock poisoned by a panicking thread, then `result`/`ready`/`lingering_throw` still reply normally through the arma-rs test harness.
+- [x] Unit test: a forced panic inside a command gives an `error:panic:` reply (and `inactive:panic:` for `ready`).
+- [x] Unit tests: `total = 0` and `total = 65_537` are rejected without allocating.
+- [x] `.\check.ps1` passes; `.\build.ps1` produces the PBO and DLL.
+- [x] CHANGELOG line under `## Unreleased`: "A panic inside the Extension no longer crashes Arma; the command replies with an error instead."
+- [x] Eden smoke check over the live link after relaunching Arma: `get_game_info` and an `execute_sqf` round trip still work.
+
+## Comments
+
+### 2026-11-21: implemented (a07750d)
+
+- `guard.rs`: `guard::lock/read/write` recover a poisoned lock; `guard::catch` turns a panic into its message (cut to 200 characters, `;` swapped for `,` so it cannot pass for one of `ready`'s reply flags). `lib.rs`: every command goes through `with_bridge`/`with_active` (or `guarded` for `version`); a `Replies` enum picks `error:` or `inactive:` for the panic and "no state" replies. `ChunkAssembler::new` rejects a `total` outside `1..=MAX_CHUNKS` before allocating.
+- `/code-review` (Standards and Spec, before the commit). Standards: no hard violations. Spec: meets the spec.
+  - Fixed: the duplicated "bridge, guard, active" steps in `result`/`script_error`/`lingering_throw` (now `with_active`); the three-way `bridge` name; bare `read`/`write` (now `guard::…` at every call site); `ready` building `GameInfo` in two places; the panic fallback's log line, now inside its own `catch`.
+  - Left: each command name is written twice (`.command("result", …)` and `with_active(ctx, "result", …)`), so a rename could make the panic log show the wrong name; a registration macro would cost more than it saves. The forced-panic tests call `guarded` directly rather than going through `ext.call`, since no command can panic on demand without a test-only command. `MAX_CHUNKS` placement and number formatting are cosmetic.
+- Eden check over the live link (Arma 3 2.22.154089, Eden on VR, the new DLL loaded from `@gl-arma3-mcp`):
+  - `get_game_info`: Eden context, `ready -> listening:9500`, no warning.
+  - `e3` (call): `[42, "comillas ""x"" ñ", 0]` intact.
+  - `e6` (spawn): a 150 KB result of `ñ"ab` ×30000 came back byte for byte.
+  - `e2`: `version` → `0.1.0-rc.1`, `lingering_throw ""` → `ok`, through the guard.
+  - `e7`: `result` for its own live id with `total` 0 and 65537 → `error:chunk total 0 out of range (1..=65536)` / `… 65537 …`, and the Exec still completed with its own result.
+  - RPT: no `panic` lines and no unexpected `[GLMCP]` lines. `e0`/`e1` were my SQF syntax errors (`\"` instead of `""`), and `e4` was my slow string loop timing out; neither involves this change.
+
