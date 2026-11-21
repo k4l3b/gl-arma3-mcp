@@ -14,6 +14,11 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - The MCP server's `initialize` reply carries a title, a description, the website and the logo as an icon.
 - Releases ship `LICENSE` (MIT) and `THIRD-PARTY-NOTICES.md` (the licences of the Rust crates built into the DLL and the exe), in the zip and inside `@glmcp`.
 
+### Fixed
+
+- A panic inside the Extension no longer crashes Arma; the command replies with an error instead (`error:panic:<why>`, or `inactive:panic:<why>` from `ready`, in the RPT and the Extension's log).
+- A result claiming 0 or more than 65,536 chunks is rejected instead of making the Extension allocate memory for all of them.
+
 ## 0.1.0-rc.1 - 2026-11-20
 
 ### Added

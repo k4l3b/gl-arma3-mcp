@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
+use crate::guard;
 use crate::link::GameLink;
 use crate::log::Log;
 use crate::pending::{Outcome, Pending};
@@ -58,19 +59,19 @@ impl Shared {
 
     /// The Game context, with the Lingering throw if one is active.
     fn info(&self) -> Option<GameInfo> {
-        let mut info = self.info.read().unwrap().clone()?;
+        let mut info = guard::read(&self.info).clone()?;
         info.lingering_throw = self.lingering_throw();
         Some(info)
     }
 
     /// The engine's text of the active Lingering throw, if any (ADR-0009).
     pub fn lingering_throw(&self) -> Option<String> {
-        self.lingering_throw.read().unwrap().clone()
+        guard::read(&self.lingering_throw).clone()
     }
 
     /// Records what the Addon's canary found: the engine's text, or `None` once it survived.
     pub fn set_lingering_throw(&self, text: Option<String>) {
-        let mut state = self.lingering_throw.write().unwrap();
+        let mut state = guard::write(&self.lingering_throw);
         if *state != text {
             match &text {
                 Some(t) => self.log.event(|| format!("lingering throw active ({} bytes)", t.len())),

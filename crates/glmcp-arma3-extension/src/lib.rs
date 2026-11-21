@@ -2,6 +2,7 @@
 
 pub mod chunks;
 pub mod config;
+pub mod guard;
 pub mod link;
 pub use glmcp_protocol::log;
 pub mod pending;
@@ -52,6 +53,23 @@ fn init() -> Extension {
 }
 
 pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
+    build_extension_from(Bridge::new(config_dir))
+}
+
+impl Bridge {
+    fn new(config_dir: Option<PathBuf>) -> Arc<Self> {
+        Arc::new(Bridge {
+            config_dir,
+            loaded_at: Local::now(),
+            addon: Mutex::new(None),
+            active: Mutex::new(None),
+        })
+    }
+}
+
+/// The Extension around a given state. Every command runs its body inside [`guarded`]
+/// (ADR-0011), through [`with_bridge`] or [`with_active`].
+fn build_extension_from(bridge: Arc<Bridge>) -> Extension {
     Extension::build()
         // Printed by Arma on the RPT's `CallExtension loaded: glmcp (...) [x.y.z]` line.
         .version(PRODUCT_VERSION.into())
@@ -61,28 +79,91 @@ pub fn build_extension(config_dir: Option<PathBuf>) -> Extension {
         .command("result", result)
         .command("script_error", script_error)
         .command("lingering_throw", lingering_throw)
-        .state(Arc::new(Bridge {
-            config_dir,
-            loaded_at: Local::now(),
-            addon: Mutex::new(None),
-            active: Mutex::new(None),
-        }))
+        .state(bridge)
         .finish()
 }
 
-fn version() -> &'static str {
-    PRODUCT_VERSION
+/// How a command's failure replies start: `ready`'s replies start with `listening:` or
+/// `inactive:`, every other command's error with `error:`.
+#[derive(Clone, Copy)]
+enum Replies {
+    Error,
+    Inactive,
+}
+
+impl Replies {
+    fn panic(self, msg: &str) -> String {
+        match self {
+            Replies::Error => format!("error:panic:{msg}"),
+            Replies::Inactive => format!("inactive:panic:{msg}"),
+        }
+    }
+
+    fn no_state(self) -> String {
+        match self {
+            Replies::Error => "error:no state".into(),
+            Replies::Inactive => "inactive:no-state".into(),
+        }
+    }
+}
+
+/// Runs a command's body so that a panic in it never reaches Arma (ADR-0011): the command
+/// replies `replies.panic(message)` instead, and the panic goes to the log when a listener runs.
+fn guarded(
+    bridge: Option<&Bridge>,
+    command: &str,
+    replies: Replies,
+    body: impl FnOnce() -> String,
+) -> String {
+    guard::catch(body).unwrap_or_else(|msg| {
+        // Logging must not panic its way out either.
+        let _ = guard::catch(|| {
+            if let Some(active) = bridge.map(|b| guard::lock(&b.active))
+                && let Some(a) = active.as_ref()
+            {
+                a.shared.log.event(|| format!("panic in {command}: {msg}"));
+            }
+        });
+        replies.panic(&msg)
+    })
+}
+
+/// Runs a command that needs the Extension state, inside [`guarded`].
+fn with_bridge(
+    ctx: Context,
+    command: &str,
+    replies: Replies,
+    body: impl FnOnce(Context, &Bridge) -> String,
+) -> String {
+    let bridge = ctx.global().get::<Arc<Bridge>>().cloned();
+    guarded(bridge.as_deref(), command, replies, || match &bridge {
+        Some(b) => body(ctx, b),
+        None => replies.no_state(),
+    })
+}
+
+/// Runs a command that needs the running listener, inside [`guarded`].
+fn with_active(ctx: Context, command: &str, body: impl FnOnce(&Active) -> String) -> String {
+    with_bridge(ctx, command, Replies::Error, |_, bridge| {
+        match guard::lock(&bridge.active).as_ref() {
+            Some(a) => body(a),
+            None => "error:not listening".into(),
+        }
+    })
+}
+
+fn version() -> String {
+    guarded(None, "version", Replies::Error, || PRODUCT_VERSION.into())
 }
 
 /// Called by the Addon just before each `ready`: its own version and whether it registered the
 /// `ScriptError` EH. A separate command, so an Addon and an Extension that drift apart still get
 /// through `ready` and the drift is reported instead of breaking it.
-fn addon(ctx: Context, version: String, script_error_eh: bool) -> &'static str {
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
-        return "error:no state";
-    };
-    *bridge.addon.lock().unwrap() = Some(AddonFacts { version, script_error_eh });
-    "ok"
+fn addon(ctx: Context, version: String, script_error_eh: bool) -> String {
+    with_bridge(ctx, "addon", Replies::Error, |_, bridge| {
+        *guard::lock(&bridge.addon) = Some(AddonFacts { version, script_error_eh });
+        "ok".into()
+    })
 }
 
 /// Called by the addon every time the game context (re)initializes. The reply starts with
@@ -99,27 +180,26 @@ fn ready(
     world: String,
     game_version: String,
 ) -> String {
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>().cloned() else {
-        return "inactive:no-state".into();
-    };
-    let addon = bridge.addon.lock().unwrap().clone();
-    // An Addon too old to report predates the requirement and degrades on its own.
-    let script_error_eh = addon.as_ref().is_none_or(|a| a.script_error_eh);
-    let info = GameInfo {
-        game_version,
-        product_version: PRODUCT_VERSION.into(),
-        addon_version: addon.map(|a| a.version),
-        mission,
-        world,
-        is_server,
-        is_dedicated,
-        is_multiplayer,
-        is_3den,
-        lingering_throw: None,
-    };
-    let checks = VersionChecks { addon_mismatch: info.addon_mismatch(), script_error_eh };
-    let reply = apply_context(ctx, &bridge, info, &checks);
-    format!("{reply}{}", checks.reply_flags())
+    with_bridge(ctx, "ready", Replies::Inactive, |ctx, bridge| {
+        let addon = guard::lock(&bridge.addon).clone();
+        // An Addon too old to report predates the requirement and degrades on its own.
+        let script_error_eh = addon.as_ref().is_none_or(|a| a.script_error_eh);
+        let info = GameInfo {
+            game_version,
+            product_version: PRODUCT_VERSION.into(),
+            addon_version: addon.map(|a| a.version),
+            mission,
+            world,
+            is_server,
+            is_dedicated,
+            is_multiplayer,
+            is_3den,
+            lingering_throw: None,
+        };
+        let checks = VersionChecks { addon_mismatch: info.addon_mismatch(), script_error_eh };
+        let reply = apply_context(ctx, bridge, info, &checks);
+        format!("{reply}{}", checks.reply_flags())
+    })
 }
 
 /// What the version checks found at one `ready`.
@@ -162,7 +242,7 @@ fn apply_context(ctx: Context, bridge: &Bridge, info: GameInfo, checks: &Version
     let is_multiplayer = info.is_multiplayer;
     let is_server = info.is_server;
     let is_dedicated = info.is_dedicated;
-    let mut active = bridge.active.lock().unwrap();
+    let mut active = guard::lock(&bridge.active);
 
     if let Some(a) = active.as_ref() {
         // `ready` is only sent when a context (re)starts — including a restart of the same
@@ -173,7 +253,7 @@ fn apply_context(ctx: Context, bridge: &Bridge, info: GameInfo, checks: &Version
             format!("context changed, pending execs failed: {}{note}", describe_context(&info))
         });
         checks.apply_to(&a.shared);
-        *a.shared.info.write().unwrap() = Some(info);
+        *guard::write(&a.shared.info) = Some(info);
         a.shared.pending.cancel_all("context changed");
         return if allowed {
             format!("listening:{}", a.port)
@@ -214,11 +294,11 @@ fn apply_context(ctx: Context, bridge: &Bridge, info: GameInfo, checks: &Version
     let facts = ProcessFacts { rpt_dir: config.resolved_rpt_dir(&path), ..ProcessFacts::current() };
     let shared = Arc::new(Shared::new(config.token.clone(), log, facts));
     checks.apply_to(&shared);
-    *shared.info.write().unwrap() = Some(info);
+    *guard::write(&shared.info) = Some(info);
     let addr = config.socket_addr(is_dedicated);
     match start_listener(addr, shared.clone(), Arc::new(ArmaLink(ctx))) {
         Ok(addr) => {
-            shared.log.event(|| format!("extension {} listening on {addr}", version()));
+            shared.log.event(|| format!("extension {PRODUCT_VERSION} listening on {addr}"));
             *active = Some(Active { shared, port: addr.port() });
             match log_error {
                 None => format!("listening:{}", addr.port()),
@@ -249,52 +329,33 @@ fn describe_context(info: &GameInfo) -> String {
 
 /// One chunk of an execution result, sent by the addon.
 fn result(ctx: Context, id: String, ok: bool, index: u32, total: u32, data: String) -> String {
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
-        return "error:no state".into();
-    };
-    let active = bridge.active.lock().unwrap();
-    let Some(a) = active.as_ref() else {
-        return "error:not listening".into();
-    };
-    match a.shared.pending.push_chunk(&id, ok, index, total, data) {
+    with_active(ctx, "result", |a| match a.shared.pending.push_chunk(&id, ok, index, total, data) {
         Ok(()) => "ok".into(),
         Err(e) => {
             a.shared.log.event(|| format!("result {id} rejected: {e}"));
             format!("error:{e}")
         }
-    }
+    })
 }
 
 /// One Script error an Exec survived, sent by the Addon before the Exec's result.
 fn script_error(ctx: Context, id: String, text: String) -> String {
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
-        return "error:no state".into();
-    };
-    let active = bridge.active.lock().unwrap();
-    let Some(a) = active.as_ref() else {
-        return "error:not listening".into();
-    };
-    match a.shared.pending.push_script_error(&id, text) {
+    with_active(ctx, "script_error", |a| match a.shared.pending.push_script_error(&id, text) {
         Ok(()) => "ok".into(),
         Err(e) => {
             a.shared.log.event(|| format!("script error for {id} rejected: {e}"));
             format!("error:{e}")
         }
-    }
+    })
 }
 
 /// What the Addon's canary found (ADR-0009): the engine's text of the Lingering throw, or `""`
 /// once a canary survived. Every Exec result and the Game context carry it while it is active.
-fn lingering_throw(ctx: Context, text: String) -> &'static str {
-    let Some(bridge) = ctx.global().get::<Arc<Bridge>>() else {
-        return "error:no state";
-    };
-    let active = bridge.active.lock().unwrap();
-    let Some(a) = active.as_ref() else {
-        return "error:not listening";
-    };
-    a.shared.set_lingering_throw(Some(text).filter(|t| !t.is_empty()));
-    "ok"
+fn lingering_throw(ctx: Context, text: String) -> String {
+    with_active(ctx, "lingering_throw", |a| {
+        a.shared.set_lingering_throw(Some(text).filter(|t| !t.is_empty()));
+        "ok".into()
+    })
 }
 
 #[cfg(test)]
@@ -705,5 +766,50 @@ mod tests {
         let ext = build_extension(None).testing();
         let args = vec![q("e0"), "true".into(), "0".into(), "1".into(), q("x")];
         assert!(ext.call("result", Some(args)).0.starts_with("error:"));
+    }
+
+    #[test]
+    fn commands_keep_replying_after_every_shared_lock_is_poisoned() {
+        let dir = tempfile::tempdir().unwrap();
+        let port = free_port();
+        write_config(dir.path(), port);
+        let bridge = Bridge::new(Some(dir.path().into()));
+        let ext = build_extension_from(bridge.clone()).testing();
+        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let shared = guard::lock(&bridge.active).as_ref().unwrap().shared.clone();
+        guard::poison_mutex(&bridge.addon);
+        guard::poison_mutex(&bridge.active);
+        guard::poison_rwlock(&shared.info);
+        guard::poison_rwlock(&shared.lingering_throw);
+        shared.pending.poison();
+
+        assert_eq!(ext.call("lingering_throw", Some(vec![q("LT")])).0, "ok");
+        let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("x")];
+        let out = ext.call("result", Some(args)).0;
+        assert!(out.starts_with("error:unknown execution id"), "{out}");
+        let out = ext.call("script_error", Some(vec![q("e999"), q("x")])).0;
+        assert!(out.starts_with("error:unknown execution id"), "{out}");
+        assert_eq!(ready(&ext, false, true), format!("listening:{port}"));
+        // The network side reads the Game context and the Lingering throw too.
+        assert_eq!(hello_info(port).lingering_throw.as_deref(), Some("LT"));
+    }
+
+    #[test]
+    fn a_panic_in_a_command_becomes_an_error_reply_and_is_logged() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
+        let bridge = Bridge::new(Some(dir.path().into()));
+        let ext = build_extension_from(bridge.clone()).testing();
+        assert!(ready(&ext, false, true).starts_with("listening:"));
+
+        let boom = || -> String { panic!("boom") };
+        assert_eq!(guarded(Some(&bridge), "result", Replies::Error, boom), "error:panic:boom");
+        assert_eq!(guarded(Some(&bridge), "ready", Replies::Inactive, boom), "inactive:panic:boom");
+        assert_eq!(guarded(None, "version", Replies::Error, boom), "error:panic:boom");
+        let text = log_text_with(&dir.path().join("logs"), "panic in ready");
+        assert!(text.contains("panic in result: boom"), "{text}");
+        assert!(text.contains("panic in ready: boom"), "{text}");
+        // The Extension still works afterwards.
+        assert_eq!(ext.call("lingering_throw", Some(vec![q("")])).0, "ok");
     }
 }
