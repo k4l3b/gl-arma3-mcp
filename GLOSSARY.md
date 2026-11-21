@@ -20,6 +20,10 @@ _Avoid_: scripts, PBO (in prose)
 The distributable `@glmcp` folder: the Addon plus the Extension.
 _Avoid_: package
 
+**Product**:
+Everything a Release ships, the Mod plus the MCP server, presented to users as "GravisLudum Arma 3 MCP".
+_Avoid_: project, tool, "the MCP server" (for the whole)
+
 ## Runtime
 
 **Instance**:
