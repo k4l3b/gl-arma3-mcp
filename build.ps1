@@ -25,6 +25,9 @@ foreach ($art in 'logo', 'logo_over', 'picture') {
 hemtt build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# Users get the user guide as README.md, not the repo README (that one is for contributors).
+Copy-Item -Force docs\user-guide.md .hemttout\build\README.md
+
 Write-Host ""
 Write-Host "Mod:        $PSScriptRoot\.hemttout\build"
 Write-Host "MCP server: $PSScriptRoot\target\release\glmcp-arma3-server.exe"
