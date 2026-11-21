@@ -1,6 +1,7 @@
 # GravisLudum Arma 3 MCP — Extension configuration.
-# Copy this file as "glmcp.toml" next to glmcp_x64.dll (mod folder)
-# or into the game directory to ENABLE the bridge. Without that file the extension opens no port.
+# Copy this file as "glmcp.toml" into the game directory (next to arma3_x64.exe; Mod updates
+# never touch it) or next to glmcp_x64.dll (mod folder) to ENABLE the bridge.
+# Without that file the extension opens no port. Setup guide: README.md in the mod folder.
 
 # Address to listen on. Localhost only by default.
 # Any non-loopback address requires "token". For remote access it is recommended to

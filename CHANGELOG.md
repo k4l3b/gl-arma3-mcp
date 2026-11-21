@@ -12,6 +12,7 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 - `glmcp_x64.dll` Properties → Details shows the product name, description, company, copyright and version.
 - `glmcp-arma3-server.exe` shows the logo as its icon, and its Properties → Details the product name, description, company, copyright and version.
 - The MCP server's `initialize` reply carries a title, a description, the website and the logo as an icon.
+- A user guide ships as `README.md` in the Release zip and in `@glmcp` (also online at `docs/user-guide.md`): what the pieces are, how to install them and set up Arma 3 (No Pause on, No Logs off, BattlEye off), `glmcp.toml`, registering with `claude mcp add -s user`, every option, a Dedicated server setup and troubleshooting by symptom. It replaces the contributor README that shipped before.
 - Releases ship `LICENSE` (MIT) and `THIRD-PARTY-NOTICES.md` (the licences of the Rust crates built into the DLL and the exe), in the zip and inside `@glmcp`.
 
 ### Fixed

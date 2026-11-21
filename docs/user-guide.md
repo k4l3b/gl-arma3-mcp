@@ -1,0 +1,243 @@
+# GravisLudum Arma 3 MCP
+
+Let **Claude Code** run SQF in your live Arma 3 game (the Eden editor, a preview or a Dedicated server) and read the result back. Claude writes the code, runs it, sees what it returned and reads the script errors, without you copying anything into the Debug Console.
+
+Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · This guide online: <https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md>
+
+- [What it is](#what-it-is)
+- [Install and configure](#install-and-configure)
+- [Extended options](#extended-options)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+
+## What it is
+
+It comes in two pieces, and you need both:
+
+| Piece | What it does | Where it runs |
+|---|---|---|
+| **The Mod** (`@glmcp`) | An Addon (SQF) plus an Extension (`glmcp_x64.dll`). It listens for Claude's requests and runs them in the game. | Inside Arma 3 |
+| **The MCP server** (`glmcp-arma3-server.exe`) | A small program Claude Code starts on its own. It forwards Claude's requests to the Mod. | On your PC, next to Claude Code |
+
+```
+Claude Code ──► glmcp-arma3-server.exe ──(local network port)──► @glmcp inside Arma 3
+```
+
+> **Security:** this lets a program run any code inside your game. By default it only accepts connections from your own PC (`127.0.0.1`). Never open its port to the network or the Internet. To reach another machine, use the SSH recipe under [Extended options](#another-machine-over-ssh).
+
+## Install and configure
+
+### 1. Get the pieces
+
+| You need | Where to get it |
+|---|---|
+| **Claude Code** | Anthropic's install guide: <https://code.claude.com/docs/en/setup>. Sign in once by running `claude` in a terminal. |
+| **The Mod** | Subscribe on Steam Workshop ("GravisLudum Arma 3 MCP"), or take the `@glmcp` folder from the Release zip. |
+| **The MCP server** | `glmcp-arma3-server.exe` from the latest GitHub Release: <https://github.com/k4l3b/gl-arma3-mcp/releases/latest>. Workshop does not include it. Put it in a folder that stays put, e.g. `C:\Tools\glmcp\`. |
+
+Requirements: Windows x64 and Arma 3 2.22 or later.
+
+### 2. Set up Arma 3 (Launcher)
+
+In the Arma 3 Launcher:
+
+1. **Mods**: enable "GravisLudum Arma 3 MCP" (Workshop), or use *Add local mod* (*Add watched folder*) and pick the `@glmcp` folder from the zip.
+2. **Parameters**:
+   - **No Pause: on (required).** Without it, the Eden editor, its preview and single player pause as soon as the game window loses focus, and that is every time you switch to Claude Code. Quick code still runs, but anything that waits on game time (`sleep`, a trigger, a moving unit) stands still until you click back into the game, so Claude's request times out. Multiplayer never pauses.
+   - **No Logs: off (required).** With No Logs the game writes no script errors to its log (the RPT), so Claude goes blind: it can't see why its code failed.
+   - **BattlEye: off.** The Extension is not on BattlEye's whitelist, so BattlEye blocks it.
+
+Command-line equivalents are under [Launch parameters](#launch-parameters).
+
+### 3. Turn the bridge on (`glmcp.toml`)
+
+For safety, the Mod does nothing and opens no port until it finds a file called `glmcp.toml`.
+
+1. Open the **game directory**, the folder holding `arma3_x64.exe` (Steam → right-click Arma 3 → *Manage* → *Browse local files*).
+2. Copy `glmcp.example.toml` from the Mod folder (`@glmcp`) into the game directory and rename the copy to `glmcp.toml`.
+
+That's all: the defaults are right for one PC. Every setting is commented in the file and described under [`glmcp.toml` settings](#glmcptoml-settings).
+
+The game directory is the best place because Mod updates never touch it. With the zip, `@glmcp` (next to `glmcp_x64.dll`) works too.
+
+**To turn it off**, delete or rename `glmcp.toml` (no file, no port), or disable the Mod.
+
+### 4. Register the MCP server in Claude Code
+
+In a terminal (PowerShell or Command Prompt), run, with your own folder in place of `C:\Tools\glmcp`:
+
+```powershell
+claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+```
+
+`-s user` registers it for your Windows user: the `arma3` tools are then available in **every Claude Code session, whatever folder you start it in** (each mission folder, for example). Without `-s user` they would exist only in the folder you ran the command in. Do this once; Claude Code starts the MCP server itself whenever it needs it.
+
+### 5. Check that it works
+
+1. Start Arma 3 from the Launcher and open a mission in the Eden editor. The bridge starts when a mission is opened or loaded, not on the empty editor start screen.
+2. Optional: the game's log, the RPT, now holds `[GLMCP] ready -> ["listening:9500",0,0]`. The RPT is the newest `Arma3_x64_*.rpt` in `%LOCALAPPDATA%\Arma 3` (paste that into the Explorer address bar).
+3. Start Claude Code (`claude`) and ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`.
+
+From there, ask for whatever you need: *"Place a squad of NATO riflemen near the player"*, *"Why does my trigger never fire?"*. You can close and reopen the game while Claude Code runs; the MCP server reconnects on its own.
+
+### Updating
+
+The two pieces update separately:
+
+- **The Mod**: Workshop updates it on its own. With the zip, replace the `@glmcp` folder (your `glmcp.toml` in the game directory is untouched).
+- **The MCP server**: download the new `glmcp-arma3-server.exe` from the [latest Release](https://github.com/k4l3b/gl-arma3-mcp/releases/latest) and replace the old one, with Claude Code closed. Same folder, so no need to register it again.
+
+They need not have the same version. When they can't work together, every tool fails with a message saying which one to update (see [rejected by game](#rejected-by-game-update-the-mod-or-the-mcp-server)).
+
+## Extended options
+
+### `glmcp.toml` settings
+
+| Key | Default | Purpose |
+|---|---|---|
+| `bind` | `127.0.0.1` | Address to listen on. Anything other than your own PC (loopback) requires `token`. |
+| `client_port` | `9500` | Port in the game (Eden, single player, MP host). |
+| `server_port` | `9501` | Port on a Dedicated server (`arma3server_x64.exe`). |
+| `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`). |
+| `log_dir` | none | Folder for the Mod's own log file: connections, requests and their outcome, never your code, results or the token. A relative path starts at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game run: `glmcp_<client\|server>_<date>_<time>.log`. |
+| `rpt_dir` | none | Folder holding the game's RPT, for `read_rpt`. Only for unusual setups: by default the `-profiles=` folder from the command line is used, else `%LOCALAPPDATA%\Arma 3`. A relative path starts at the folder holding `glmcp.toml`. |
+
+The game reads `glmcp.toml` when the first mission opens. Once the bridge is listening, changes to the file take effect only after restarting the game.
+
+### MCP server options
+
+| Option | Purpose |
+|---|---|
+| `--instance <name>=<host>:<port>` | One game to talk to; repeat it for several (e.g. `local` and `server`). The first one is the default when Claude doesn't name one. Add `,token=<secret>` when that game's `glmcp.toml` sets `token`. |
+| `--log-dir <folder>` | Write the MCP server's own log file (connections, one line per request with its outcome, errors; never your code, results or the token). One file per run: `glmcp_mcp_<date>_<time>_<pid>.log`. A relative path starts at the folder you started `claude` in. |
+
+To change the options, register again: `claude mcp remove arma3 -s user`, then `claude mcp add` with the new ones.
+
+**One registration per project**: leave out `-s user` and run `claude mcp add` inside a project folder to register it for that folder only. With a relative `--log-dir logs`, each project then keeps its own logs.
+
+### What Claude can do
+
+| Tool | What it does |
+|---|---|
+| `get_game_info` | Mission, map, whether it is the Eden editor, server or Dedicated server, the game version and the versions of the Mod and the MCP server. |
+| `list_instances` | The games it is set up for and whether each one is connected. |
+| `execute_sqf` | Runs SQF and returns the value of its last expression. `call` mode (default) runs at once; `spawn` mode allows `sleep` and `waitUntil`. Requests time out after 10 seconds unless Claude asks for longer. |
+| `read_rpt` | Reads the end of the game's RPT: script errors, `diag_log` output, or only the lines one request wrote. |
+
+### Launch parameters
+
+If you start Arma 3 from a shortcut or script instead of the Launcher:
+
+| Launcher | Command line |
+|---|---|
+| Mods → GravisLudum Arma 3 MCP | `-mod=<path>\@glmcp` |
+| No Pause: on | `-noPause` |
+| No Logs: off | leave out `-noLogs` |
+| BattlEye: off | start `arma3_x64.exe`, not `arma3battleye.exe` |
+
+Optional, both useful to Claude:
+
+- **`-debug`** (recommended): script errors in the RPT gain a full stack trace with file and line, so Claude can find where a mission script failed.
+- **`-showScriptErrors`**: shows script errors on screen outside Eden too (Eden always shows them).
+
+### Dedicated server on the same PC
+
+The Mod only listens while a mission runs, so a server nobody has joined needs a mission that starts on its own:
+
+1. `server.cfg`: `persistent = 1;`, `BattlEye = 0;`, and a `class Missions` entry for your mission.
+2. A `glmcp.toml` in the server's game directory (or in its `@glmcp`). Defaults are fine: the server listens on port 9501.
+3. Start the server with `-autoInit`: `arma3server_x64.exe -mod=<path>\@glmcp -config=server.cfg -profiles=<folder> -autoInit`. `-autoInit` needs `persistent = 1`, and with it the mission's parameters always take their default values.
+4. The server's RPT, in its `-profiles=` folder, shows `[GLMCP] ready -> ["listening:9501",0,0]`.
+5. Register both the game and the server (remove the old registration first):
+
+```powershell
+claude mcp remove arma3 -s user
+claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
+```
+
+Claude then picks the `server` instance for server-side code. When your game joins that server, the game itself stops running Claude's code: a client joined to a server never does (see [nothing runs while joined](#nothing-runs-while-im-joined-to-a-server)). Use the `server` instance.
+
+### Another machine (over SSH)
+
+Keep `bind = "127.0.0.1"` on the server, set a `token` in its `glmcp.toml`, and reach it through an SSH tunnel from your PC:
+
+```powershell
+ssh -N -L 9501:127.0.0.1:9501 user@server
+claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
+```
+
+The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature).
+
+## Troubleshooting
+
+### No `[GLMCP] ready` line in the RPT
+
+- **No mission open**: in Eden, open or load a mission; the bridge starts then.
+- **No `glmcp.toml`**: the RPT shows `[GLMCP] ready -> ["inactive:no-config",...]`. Put the file in the game directory ([step 3](#3-turn-the-bridge-on-glmcptoml)).
+- **A mistake in `glmcp.toml`**: the RPT shows `inactive:` followed by the problem. Fix the file and open the mission again.
+- **The port is taken** (`inactive:bind-failed:...`): another program, or a second copy of the game, already uses it. Close it, or set another `client_port` and use that port in `--instance`.
+- **The Mod is not loaded**: check that it's enabled in the Launcher. No `[GLMCP]` line at all means the Mod is missing.
+- Still nothing in Eden: run `call GLMCP_fnc_init` in the Debug Console.
+
+### "not connected"
+
+The MCP server can't reach the game. Check, in order: the game is running with a mission open; the RPT has the `ready` line with the port you registered (9500 for the game, 9501 for a server); `--instance` uses that port. For a remote server, the SSH tunnel is open.
+
+### "rejected by game" (update the Mod or the MCP server)
+
+The Mod and the MCP server are too far apart in version to work together (they speak a different protocol). The message says which one to update; see [Updating](#updating). `get_game_info` shows both versions when they do connect.
+
+### "unauthorized"
+
+The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a different one. Register again with `,token=<the same secret>` on that `--instance`.
+
+### "game too old"
+
+Your Arma 3 is older than this Mod supports (it lacks the script-error event the Mod relies on). Update Arma 3 to 2.22 or later.
+
+### Warning: "Addon ... does not match Extension ...: reinstall the Mod"
+
+The files inside `@glmcp` come from different Releases (an interrupted update, or files copied by hand). Things still run, but reinstall the Mod: on Workshop, unsubscribe and subscribe again; with the zip, replace the whole `@glmcp` folder.
+
+### `read_rpt` returns nothing useful, or a note about `-noLogs`
+
+The game was started with No Logs (`-noLogs`), so it writes no script errors or `diag_log` lines. Turn No Logs off and restart the game. If `read_rpt` finds no RPT at all on a server, set `rpt_dir` in `glmcp.toml` to the server's `-profiles=` folder.
+
+### Requests time out
+
+- **No Pause is off**: in the Eden editor, its preview and single player, game time stands still while the window has no focus, so code that waits on it (`sleep`, mission time) never finishes, while quick code still answers. Turn No Pause on ([step 2](#2-set-up-arma-3-launcher)).
+- **The code waits** (`sleep`, `waitUntil`, a long loop): `call` mode doesn't allow waiting at all, and requests stop after 10 seconds unless Claude asks for more. Ask Claude to use `spawn` mode or a longer timeout.
+- **The mission changed** while code was running (preview started or ended, mission restarted): requests then fail with "context changed". Run them again.
+
+### Nothing runs while I'm joined to a server
+
+By design: a game joined to someone else's server never runs Claude's code (the RPT shows `bridge disabled`). Use a server instance instead ([Dedicated server](#dedicated-server-on-the-same-pc)).
+
+### Warning: "a lingering throw is breaking scheduled scripts"
+
+A `spawn`ed script ended with an uncaught `throw`, and the engine is now breaking every scheduled script (`spawn`, `execVM`). It lasts until you start a preview from Eden or restart the mission. Claude sees the warning and can tell you; wrapping spawned code in `try` avoids it.
+
+### Kicked by BattlEye, or the Extension doesn't load
+
+BattlEye blocks the Extension. Start the game with BattlEye off; a Dedicated server needs `BattlEye = 0;` in `server.cfg`.
+
+### Still stuck?
+
+Open an issue at <https://github.com/k4l3b/gl-arma3-mcp/issues> and attach:
+
+- the game's RPT (`%LOCALAPPDATA%\Arma 3`, or the server's `-profiles=` folder);
+- the Mod's log, if `log_dir` is set in `glmcp.toml`;
+- the MCP server's log, if registered with `--log-dir`;
+- what `get_game_info` returned, if it returns anything.
+
+The Mod's and the MCP server's logs never contain your SQF code, its results or the token. The RPT holds whatever your mission writes to it, so look it over before posting.
+
+## Known limitations
+
+- Claude sees a script error for sure only when it stops the code (a syntax error, an error that aborts the script, an uncaught `throw`). Errors the code survives are listed with the result, but the engine reports only the first error of each block and never errors inside object event handlers, so some show up only as `"nil"` or an odd value. Claude then reads the RPT itself.
+- `call` mode can't wait (`sleep`, `waitUntil`) and stops `while` loops after 10,000 rounds; `spawn` mode can wait.
+- An uncaught `throw` in spawned code breaks scheduled scripts until a preview or mission restart (see [above](#warning-a-lingering-throw-is-breaking-scheduled-scripts)).
+- Windows only. BattlEye must be off.
+- It runs any code it is sent, inside your game. Keep the port on your own PC.
+
+MIT licence: see `LICENSE` next to this file. `THIRD-PARTY-NOTICES.md` lists the licences of the libraries built into the Mod and the MCP server.
