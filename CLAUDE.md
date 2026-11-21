@@ -27,6 +27,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 These hold across the codebase; changing one needs an ADR.
 
 - **Never block the game thread.** arma-rs commands return immediately; all waiting happens in the tokio runtime.
+- **No panic crosses into Arma.** Every arma-rs command runs inside the panic guard, and a panic becomes an error reply (ADR-0011).
 - **MCP server logs go to stderr only.** stdout is the MCP stdio transport; any stray print corrupts it.
 - **SQF and results must survive the round trip intact**: quotes, newlines, `ñ`/accents and payloads over 100 KB. Chunking must never split a UTF-8 character, and must budget for arma-rs doubling every `"`.
 - **Exec ids crossing into SQF are strings.** SQF numbers are f32 and lose precision.
