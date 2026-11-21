@@ -11,6 +11,11 @@
 /glmcp_x64.dll
 /glmcp.toml
 
+# Mod art converted from art/*.png by build.ps1
+/logo_ca.paa
+/logo_over_ca.paa
+/picture_ca.paa
+
 # Local tooling (skills are symlinked from .agents/skills)
 /.claude/skills/
 

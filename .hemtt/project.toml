@@ -1,10 +1,10 @@
 name = "gl-arma3-mcp"
-author = "GravisLudum"
+author = "Kaleb @ GravisLudum"
 prefix = "glmcp"
 mainprefix = "z"
 
 [files]
-include = ["glmcp_x64.dll", "glmcp.example.toml", "README.md"]
+include = ["glmcp_x64.dll", "glmcp.example.toml", "README.md", "logo_ca.paa", "logo_over_ca.paa", "picture_ca.paa"]
 
 [version]
 major = 0

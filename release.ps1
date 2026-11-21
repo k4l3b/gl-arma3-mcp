@@ -226,12 +226,19 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { Fail 'build.ps1 failed' }
 
+    Write-Host '== third-party notices' -ForegroundColor Cyan
+    # The DLL and the exe statically link crates whose licences must travel with them (ADR-0010).
+    $outDir = Join-Path $PSScriptRoot '.hemttout\release'
+    New-Item -ItemType Directory -Force $outDir | Out-Null
+    $notices = Join-Path $outDir 'THIRD-PARTY-NOTICES.md'
+    cargo about generate about.hbs -o $notices
+    if ($LASTEXITCODE -ne 0) { Fail 'cargo about generate failed' }
+
     Write-Host '== zip' -ForegroundColor Cyan
     # Only cmdlets and .NET calls from here to the zip: any error must stop the Release, never leave
     # a zip missing a file (a locked or absent exe/DLL). Not native tools: under 'Stop', PowerShell 5.1
     # turns their stderr progress into errors when output is redirected.
     $ErrorActionPreference = 'Stop'
-    $outDir = Join-Path $PSScriptRoot '.hemttout\release'
     $stage = Join-Path $outDir $baseName
     $zip = Join-Path $outDir "$baseName.zip"
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
@@ -240,6 +247,9 @@ try {
     Copy-Item -Recurse (Join-Path $PSScriptRoot '.hemttout\build\*') (Join-Path $stage '@glmcp')
     Copy-Item (Join-Path $PSScriptRoot 'target\release\glmcp-arma3-server.exe') $stage
     Copy-Item (Join-Path $PSScriptRoot 'README.md') $stage
+    Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $stage
+    Copy-Item $notices $stage
+    Copy-Item $notices (Join-Path $stage '@glmcp')
     # ZipFile.CreateFromDirectory on .NET Framework writes '\' separators; zip entries need '/'.
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)

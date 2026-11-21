@@ -1,6 +1,8 @@
-# GravisLudum Arma 3 MCP Server
+# GravisLudum Arma 3 MCP
 
 Bridge between **Claude Code** and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
+
+Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Code: <https://github.com/k4l3b/gl-arma3-mcp>
 
 ```
 Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──► glmcp_x64.dll (inside Arma) ──► SQF addon (call/spawn)
@@ -17,7 +19,7 @@ Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──►
 
 - Windows x64, Arma 3 2.22 or later (older versions are untested; one without the `ScriptError` event handler is refused, see [Versions](#versions)).
 - **BattlEye disabled** (the extension is not signed/whitelisted).
-- To build: Rust (MSVC toolchain) and [HEMTT](https://hemtt.dev) (`winget install BrettMayson.HEMTT`).
+- To build: Rust (MSVC toolchain, with the Windows SDK for the DLL's version resource), [HEMTT](https://hemtt.dev) (`winget install BrettMayson.HEMTT`) and [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo install cargo-about --locked --features cli`; `check.ps1` uses it to refuse dependencies outside the licence allowlist in `about.toml`).
 
 ## Build
 
@@ -162,5 +164,9 @@ cargo test --workspace
 | `crates/glmcp-server` | `glmcp-arma3-server.exe` (the MCP server) |
 
 Live checks: Claude Code can drive a running Arma 3 for Eden checks and spikes; set it up with `.\live-mcp.ps1` ([docs/live-eden-checks.md](docs/live-eden-checks.md)).
+
+## License
+
+MIT, code and art: [LICENSE](LICENSE) ([ADR-0010](docs/adr/0010-mit-for-code-and-art.md)). Releases also ship `THIRD-PARTY-NOTICES.md`, the licences of the Rust crates built into the DLL and the exe.
 
 Scope: [docs/scope.md](docs/scope.md) · Vocabulary: [GLOSSARY.md](GLOSSARY.md) · Decisions: [docs/adr/](docs/adr/) · Open work: `.scratch/beta/`

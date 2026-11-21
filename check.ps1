@@ -12,4 +12,10 @@ function Step($name, [scriptblock]$cmd) {
 Step 'cargo fmt --check' { cargo fmt --all --check }
 Step 'cargo clippy' { cargo clippy --workspace --all-targets -- -D warnings }
 Step 'cargo test' { cargo test --workspace }
+if (-not (Get-Command cargo-about -ErrorAction SilentlyContinue)) {
+    Write-Host 'FAILED: cargo-about is not installed. Install it with: cargo install cargo-about --locked --features cli' -ForegroundColor Red
+    exit 1
+}
+# Every shipped crate's licence must be in about.toml's allowlist (ADR-0010).
+Step 'licence allowlist' { cargo about generate about.hbs -o (Join-Path $env:TEMP 'glmcp-third-party-notices.md') }
 Write-Host 'All checks passed.' -ForegroundColor Green
