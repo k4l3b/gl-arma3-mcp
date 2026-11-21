@@ -1,0 +1,17 @@
+# cargo-about: the licence allowlist (check.ps1) and THIRD-PARTY-NOTICES.md (release.ps1), ADR-0010.
+# Only crates linked into the shipped DLL and exe count; build and dev dependencies don't ship.
+# Adding a licence here needs it to be permissive: no copyleft (GPL, LGPL, MPL, ...).
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Our own crates (publish = false): MIT, covered by LICENSE.
+private = { ignore = true }

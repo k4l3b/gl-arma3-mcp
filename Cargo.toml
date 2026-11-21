@@ -6,6 +6,10 @@ members = ["crates/*"]
 version = "0.1.0-rc.1"
 edition = "2024"
 license = "MIT"
+authors = ["Kaleb @ GravisLudum"]
+homepage = "https://gravisludum.net.ar/gravisludum-arma-3-mcp/"
+repository = "https://github.com/k4l3b/gl-arma3-mcp"
+publish = false
 
 [workspace.dependencies]
 glmcp-protocol = { path = "crates/glmcp-protocol" }
@@ -19,6 +23,7 @@ toml = "1"
 process_path = "0.1"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
+base64 = "0.23"
 socket2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Environment", "Win32_System_Threading"] }

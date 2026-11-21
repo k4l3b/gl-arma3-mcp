@@ -1,4 +1,4 @@
-//! Game connection over the GravisLudum Arma 3 MCP Server TCP protocol.
+//! Game connection over the GravisLudum Arma 3 MCP TCP protocol.
 //!
 //! One Session per Instance carries many requests at once: each request writes its line, then
 //! waits for the Session's reader task to hand it the reply with its id. The Extension answers
