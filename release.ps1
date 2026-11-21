@@ -223,8 +223,19 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check.ps1')
     if ($LASTEXITCODE -ne 0) { Fail 'check.ps1 failed' }
     Write-Host '== build.ps1' -ForegroundColor Cyan
+    # The exe and the DLL have no hash in their file names, so every version shares one output file
+    # while keeping its own fingerprint. After a dry run flips the version back and forth, cargo can
+    # call a version fresh while the file holds another one's binary (0.1.0-rc.2 shipped an rc.1 exe).
+    # Rebuild our own crates from scratch; dependencies stay cached.
+    cargo clean --release --quiet -p glmcp-protocol -p glmcp-server -p glmcp-arma3-extension
+    if ($LASTEXITCODE -ne 0) { Fail 'cargo clean of the workspace crates failed' }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { Fail 'build.ps1 failed' }
+    # Every binary that ships must carry this version in its version resource.
+    foreach ($bin in 'target\release\glmcp-arma3-server.exe', '.hemttout\build\glmcp_x64.dll') {
+        $found = (Get-Item (Join-Path $PSScriptRoot $bin)).VersionInfo.ProductVersion
+        if ($found -ne $ver.Text) { Fail "$bin reports version '$found', not '$($ver.Text)': stale build" }
+    }
 
     Write-Host '== third-party notices' -ForegroundColor Cyan
     # The DLL and the exe statically link crates whose licences must travel with them (ADR-0010).
