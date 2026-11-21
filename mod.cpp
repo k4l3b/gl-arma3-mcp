@@ -1,6 +1,6 @@
 name = "GravisLudum Arma 3 MCP";
 tooltip = "GravisLudum Arma 3 MCP";
-overview = "Lets Claude Code run SQF in a live Arma 3 game (Eden, preview or dedicated server) and read the result back. Needs the MCP server from the GitHub Release.<br/><a href='https://gravisludum.net.ar/gravisludum-arma-3-mcp/'>gravisludum.net.ar/gravisludum-arma-3-mcp</a>";
+overview = "Lets Claude Code run SQF in a live Arma 3 game (Eden, preview or dedicated server) and read the result back. Needs the MCP server from the GitHub Release. Setup guide: README.md in the Mod folder.<br/><a href='https://gravisludum.net.ar/gravisludum-arma-3-mcp/'>gravisludum.net.ar/gravisludum-arma-3-mcp</a>";
 author = "Kaleb @ GravisLudum";
 actionName = "Website";
 action = "https://gravisludum.net.ar/gravisludum-arma-3-mcp/";

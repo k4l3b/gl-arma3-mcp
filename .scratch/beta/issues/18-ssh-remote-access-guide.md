@@ -27,3 +27,7 @@ The README's "Another machine" recipe (two lines) assumes the reader already run
 ### 2026-11-19: takes over the remote check from issue 15
 
 Issue 15 now covers the Dedicated server on the same PC only. Reaching a remote Dedicated server through the SSH tunnel is verified here, as this guide's manual check. If no remote Windows machine is available, record it as unverified.
+
+### 2026-11-21: the short recipe moved to the user guide (issue 29)
+
+The repo README is contributor-only now; the "Another machine" recipe lives in `docs/user-guide.md` ("Extended options" → "Another machine (over SSH)"), which ships as `README.md` in the zip and in `@glmcp`. Link `docs/remote-access.md` from there instead of from the README, keep the short recipe there, and use an absolute `https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/remote-access.md` link: `check.ps1` refuses relative links in the guide.
