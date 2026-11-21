@@ -6,6 +6,8 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ## Unreleased
 
+## 0.1.0-rc.2 - 2026-11-21
+
 ### Added
 
 - The Mod presents itself as "GravisLudum Arma 3 MCP": name, author, logo, mouse-over logo, picture and a Website button in the Launcher and the main and Mods menus.
