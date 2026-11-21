@@ -52,7 +52,7 @@ Every patch goes through a Release candidate too. `patch` runs from `main` when 
 1. Refuse unless the tree is clean, the branch is `main` or `release/x.y`, and it is up to date with `origin`.
 2. Refuse unless the version is `x.y.z` or `x.y.z-rc.N` and higher than the last tag (on `release/x.y`, the last `x.y.*` tag). For a final, refuse unless its last RC exists and HEAD is identical to it.
 3. Set the version in `Cargo.toml`, `Cargo.lock` and `.hemtt/project.toml`. In `CHANGELOG.md`, a Release candidate turns `## Unreleased` into `## <version> - <date>` (refused if it is empty); a final merges the sections of its RCs into one `## <version> - <date>` that replaces them (each RC's notes stay on its GitHub pre-release).
-4. Run `check.ps1` and `build.ps1`; generate `THIRD-PARTY-NOTICES.md` with `cargo about` (from `Cargo.lock` and `about.toml`); build `.hemttout/release/glmcp-<version>.zip`.
+4. Run `check.ps1`, then `build.ps1` after cleaning the workspace crates from `target/release` (so no stale exe or DLL ships), and refuse unless the exe and the DLL report the version; generate `THIRD-PARTY-NOTICES.md` with `cargo about` (from `Cargo.lock` and `about.toml`); build `.hemttout/release/glmcp-<version>.zip`.
 5. Commit `Release <version>`, create the annotated tag `v<version>`, push both.
 6. `gh release create v<version>` with the zip and that changelog section as notes; `--prerelease` for a Release candidate.
 
