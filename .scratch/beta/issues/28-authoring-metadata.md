@@ -105,3 +105,9 @@ Commits on `feat/beta-28-authoring-metadata`: `2c1356d` (the work), `2c08dbf` (r
 - The user chose to give `glmcp-arma3-server.exe` an icon and version info too, which matches ADR-0010's "the MCP server's exe embeds the logo as its icon". `852b951`: `crates/glmcp-server/build.rs` wraps `art/logo.png` in a one-image ICO (PNG entry, built in `OUT_DIR`, nothing committed) and sets ProductName, FileDescription "GravisLudum Arma 3 MCP Server", CompanyName, LegalCopyright and OriginalFilename. Verified: Properties → Details values and the extracted icon is the badge.
 - Done by the user: GitHub repo description and Website field; the new build was copied to `E:\A3REPO\@gl-arma3-mcp`.
 - Still pending: the Eden check (no Arma was running for the live link), `release.ps1 -DryRun` on `main` after the merge, and `meta.cpp` after the first Workshop upload.
+
+### 2026-11-21: Eden check passed
+
+- Over the live link: `CfgPatches` `name`/`author`/`authors[]`/`url` are right; `getLoadedModsInfo` lists `@gl-arma3-mcp` as "GravisLudum Arma 3 MCP" (read from `mod.cpp`); every file in `E:\A3REPO\@gl-arma3-mcp` is byte-identical to the build.
+- By the user: the Launcher, the main-menu logo and its mouse-over, the Mods menu picture, colour, overview and Website button all look right.
+- Still pending: `release.ps1 -DryRun` on `main` after the merge; `meta.cpp` after the first Workshop upload of `0.1.0` final.
