@@ -1,7 +1,6 @@
 # Authoring metadata and images for the Mod, Extension and MCP server
 
 Status: ready-for-agent
-Blocked by: the user's PNGs (see "Art")
 
 None of the pieces presents itself properly yet. The Mod has no `mod.cpp`, so the Launcher and the in-game menus show no name, picture, logo or link. The Extension DLL carries no Windows version resource, so its Properties → Details tab is empty. The MCP server's `serverInfo` has only a name and version. `Cargo.toml` says `license = "MIT"` but there is no `LICENSE` file, and none of the third-party notices the binaries owe ship anywhere. Found 2026-11-21; grilled the same day.
 
@@ -29,17 +28,24 @@ Must land before `0.1.0` final, the first Release on Workshop (same deadline as 
 
 ### Art
 
-The user provides PNGs, committed under `art/` as the only source:
+The PNGs are committed under `art/` as the only source (added 2026-11-21; see "How the art was made"):
 
 | File | Use | Size | Notes |
 |---|---|---|---|
 | `art/logo.png` | main-menu logo; also the MCP server icon | 128×128 | transparent |
 | `art/logo_over.png` | logo on mouse-over | 128×128 | transparent |
-| `art/picture.png` | Expansions-menu picture | 512×512 | opaque; size taken from the user's Workshop-published `@GLMFW` (`glmfw_logo_512.paa`), which displays correctly; the BI wiki's "optimal 2048×1024" is not needed |
-| `art/workshop.png` (or `.jpg`) | Steam Workshop preview, used by hand in the Publisher | 1024×1024 | under 1 MB; not shipped in `@glmcp\` |
+| `art/picture.png` | Expansions-menu picture | 512×512 | transparent corners (round badge); size taken from the user's Workshop-published `@GLMFW` (`glmfw_logo_512.paa`), which displays correctly; the BI wiki's "optimal 2048×1024" is not needed |
+| `art/workshop.png` | Steam Workshop preview, used by hand in the Publisher | 1024×1024 | opaque, under 1 MB; not shipped in `@glmcp\` |
 
 - Arma images must have power-of-two sides (ImageToPAA/HEMTT rule).
-- `build.ps1` converts them with `hemtt utils paa convert` into the mod root as `logo_ca.paa`, `logo_over_ca.paa`, `picture_co.paa` (`_ca` = with alpha, `_co` = opaque), and `[files] include` in `.hemtt/project.toml` ships them. HEMTT's build-time PAA conversion only scans `addons/`, so it does not cover these. The `.paa` files are build output, not committed (gitignore them).
+- `build.ps1` converts them with `hemtt utils paa convert` into the mod root as `logo_ca.paa`, `logo_over_ca.paa`, `picture_ca.paa` (`_ca` = with alpha; all three have transparent corners), and `[files] include` in `.hemtt/project.toml` ships them. HEMTT's build-time PAA conversion only scans `addons/`, so it does not cover these. The `.paa` files are build output, not committed (gitignore them).
+
+#### How the art was made
+
+- `logo_mcp_512.png` (user, 2026-11-21): the GravisLudum badge, unchanged, with an "MCP" tag overlay in the lower right. Committed as `art/picture.png`.
+- `art/logo.png`: that master downscaled to 128×128 (Lanczos).
+- `art/logo_over.png`: `logo.png` brightened with per-channel curves measured from the user's existing `logo_128.png` → `logo_128_over.png` pair, so the hover effect matches GravisLudum's other mods.
+- `art/workshop.png`: the badge at 700 px on a dark backdrop with a soft maroon glow, "GravisLudum Arma 3 MCP" (Times bold) and "Run SQF from Claude Code in a live Arma 3 game" (cyan) below.
 
 ### Addon
 
