@@ -2,11 +2,15 @@
 
 use std::sync::Arc;
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use glmcp_protocol::log::Log;
 use glmcp_protocol::{ExecMode, GameInfo, PRODUCT_VERSION};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    CallToolResult, ContentBlock, Icon, Implementation, ServerCapabilities, ServerConfig,
+};
 use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
@@ -280,6 +284,24 @@ pub fn lingering_throw_warning(text: &str) -> String {
     )
 }
 
+/// The main-menu logo, embedded so the icon needs no hosting (a data URI also avoids the MCP
+/// spec's same-origin rule for remote icons).
+const LOGO_PNG: &[u8] = include_bytes!("../../../art/logo.png");
+
+/// How the MCP server presents itself in `initialize` (`serverInfo`).
+fn server_info() -> Implementation {
+    let logo = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(LOGO_PNG));
+    Implementation::new("glmcp-arma3-server", PRODUCT_VERSION)
+        .with_title("GravisLudum Arma 3 MCP")
+        .with_description(
+            "Lets Claude Code run SQF in a live Arma 3 game and read the result back.",
+        )
+        .with_website_url(env!("CARGO_PKG_HOMEPAGE"))
+        .with_icons(vec![
+            Icon::new(logo).with_mime_type("image/png").with_sizes(vec!["128x128".into()]),
+        ])
+}
+
 fn pretty(v: &serde_json::Value) -> String {
     serde_json::to_string_pretty(v).expect("json values always serialize")
 }
@@ -288,7 +310,7 @@ fn pretty(v: &serde_json::Value) -> String {
 impl ServerHandler for ArmaServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("glmcp-arma3-server", PRODUCT_VERSION))
+            .with_server_info(server_info())
             .with_instructions(
             "Bridge to running Arma 3 instances. Use get_game_info/list_instances to see the context, then execute_sqf to run SQF code and read_rpt to read the instance's RPT (Script errors, diag_log output). Prefer small, verifiable snippets that return explicit values.",
         )

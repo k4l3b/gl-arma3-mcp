@@ -6,6 +6,14 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ## Unreleased
 
+### Added
+
+- The Mod presents itself as "GravisLudum Arma 3 MCP": name, author, logo, mouse-over logo, picture and a Website button in the Launcher and the main and Mods menus.
+- `glmcp_x64.dll` Properties → Details shows the product name, description, company, copyright and version.
+- `glmcp-arma3-server.exe` shows the logo as its icon, and its Properties → Details the product name, description, company, copyright and version.
+- The MCP server's `initialize` reply carries a title, a description, the website and the logo as an icon.
+- Releases ship `LICENSE` (MIT) and `THIRD-PARTY-NOTICES.md` (the licences of the Rust crates built into the DLL and the exe), in the zip and inside `@glmcp`.
+
 ## 0.1.0-rc.1 - 2026-11-20
 
 ### Added

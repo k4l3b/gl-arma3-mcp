@@ -3,6 +3,10 @@ name = "glmcp-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+publish.workspace = true
 
 [lib]
 name = "glmcp_server"
@@ -20,9 +24,13 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+base64.workspace = true
 clap.workspace = true
 chrono.workspace = true
 socket2.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
