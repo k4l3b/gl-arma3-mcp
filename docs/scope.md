@@ -22,6 +22,7 @@ From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, pr
 - BattlEye whitelisting of the Extension.
 - Linux, rented hosts, Claude Desktop.
 - Custom TLS (remote access goes through an SSH tunnel or VPN, see ADR-0004).
+- Localization: every Addon string is a diagnostic for Claude or protocol text (Exec Markers), so it stays in English with no stringtable. Once the Addon shows text to a player (a hint, a dialog, an Eden menu entry), that text goes through a stringtable from the start.
 
 ## Anti-goals
 
