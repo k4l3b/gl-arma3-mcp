@@ -99,7 +99,7 @@ They need not have the same version. When they can't work together, every tool f
 | `client_port` | `9500` | Port in the game (Eden, single player, MP host). |
 | `server_port` | `9501` | Port on a Dedicated server (`arma3server_x64.exe`). |
 | `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`). |
-| `log_dir` | none | Folder for the Mod's own log file: connections, requests and their outcome, never your code, results or the token. A relative path starts at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game run: `glmcp_<client\|server>_<date>_<time>.log`. |
+| `log_dir` | none | Folder for the Mod's own log file: connections, requests and their outcome, never your code, results or the token. A relative path starts at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game run: `glmcp_<client\|server>_<date>_<time>.log`. If the folder can't be written, the bridge still runs and the RPT's `ready` line shows `;log-error:<reason>` after `listening:<port>`. |
 | `rpt_dir` | none | Folder holding the game's RPT, for `read_rpt`. Only for unusual setups: by default the `-profiles=` folder from the command line is used, else `%LOCALAPPDATA%\Arma 3`. A relative path starts at the folder holding `glmcp.toml`. |
 
 The game reads `glmcp.toml` when the first mission opens. Once the bridge is listening, changes to the file take effect only after restarting the game.
@@ -185,7 +185,11 @@ The MCP server can't reach the game. Check, in order: the game is running with a
 
 ### "rejected by game" (update the Mod or the MCP server)
 
-The Mod and the MCP server are too far apart in version to work together (they speak a different protocol). The message says which one to update; see [Updating](#updating). `get_game_info` shows both versions when they do connect.
+The game refused the request; the text after `rejected by game:` says why:
+
+- **"... update the Mod" or "... update the MCP server"**: the two are too far apart in version to work together (they speak a different protocol). Update the one it names; see [Updating](#updating). `get_game_info` shows both versions when they do connect.
+- **"unauthorized"**: see [below](#unauthorized).
+- **"game too old"**: see [below](#game-too-old).
 
 ### "unauthorized"
 
@@ -211,7 +215,7 @@ The game was started with No Logs (`-noLogs`), so it writes no script errors or 
 
 ### Nothing runs while I'm joined to a server
 
-By design: a game joined to someone else's server never runs Claude's code (the RPT shows `bridge disabled`). Use a server instance instead ([Dedicated server](#dedicated-server-on-the-same-pc)).
+By design: a game joined to someone else's server never runs Claude's code (the RPT shows `[GLMCP] client connected to a remote server: bridge disabled`). Use a server instance instead ([Dedicated server](#dedicated-server-on-the-same-pc)).
 
 ### Warning: "a lingering throw is breaking scheduled scripts"
 

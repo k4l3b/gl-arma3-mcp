@@ -4,7 +4,7 @@ prefix = "glmcp"
 mainprefix = "z"
 
 [files]
-include = ["glmcp_x64.dll", "glmcp.example.toml","logo_ca.paa", "logo_over_ca.paa", "picture_ca.paa"]
+include = ["glmcp_x64.dll", "glmcp.example.toml", "logo_ca.paa", "logo_over_ca.paa", "picture_ca.paa"]
 
 [version]
 major = 0
