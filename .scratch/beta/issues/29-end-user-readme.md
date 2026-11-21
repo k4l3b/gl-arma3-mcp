@@ -168,3 +168,56 @@ The repo README becomes contributor-only and points users to the guide. The guid
   - FPS is limited when the window is unfocused even with `-noPause`.
   - The Launcher pages found are an old revision: "No Pause" and "Shows Script Errors" are on the Author tab, "No Logs" and "Profile Path" on the Advanced tab, and `-debug` / `-autoInit` aren't listed. Anything can go in "Command line parameters".
 - Unverified: whether Steam removes a hand-added file from a Workshop mod folder on update. That's why `glmcp.toml` goes in the game directory regardless.
+
+## Comments
+
+### 2026-11-21: implemented (`/implement`), from `a49a89c`
+
+Commits on `docs/beta-29-user-guide`: `6038120` (the work), `24e9ab5` (review fixes).
+
+- Done:
+  - `docs/user-guide.md`.
+  - `build.ps1` copies it to `.hemttout\build\README.md`; `release.ps1` takes the zip-root `README.md` from there, so only `build.ps1` knows the source path. `README.md` is out of HEMTT's `include`.
+  - Repo README is contributor-only.
+  - `check.ps1` "user guide links" step.
+  - `docs/workshop-description.txt`; `releasing.md` Zip layout and Workshop step.
+  - CLAUDE.md Project docs and upkeep rule.
+  - CHANGELOG line.
+  - `glmcp.example.toml` header (game directory first).
+  - Note on 18: link `docs/remote-access.md` from the guide with an absolute URL.
+- Deviation: `mod.cpp` `overview` says "Setup guide: README.md in the Mod folder." rather than a URL. A long GitHub URL reads badly in the Mods menu, and the file is right there.
+- Found while writing: the Extension reads `glmcp.toml` only until its listener starts, so the guide says a change needs a game restart once the bridge is listening (a missing or broken file is re-read at the next mission). `inactive:bind-failed` got a Troubleshooting entry.
+- Link step negative test, run against the guide with planted lines:
+  - failed with line numbers on `[x](docs/x.md)`, `![img](art/logo.png)`, `[ref]: ../adr/0003.md`, `<http://…>` and `[y](http://…)`;
+  - passed a fenced `[fenced](docs/fenced.md)`, an inline-code link, an `https://` link and `#updating`.
+
+  Reverted; the green run passes.
+- Eden check over the live link: Arma 3 2.22.154089, VR, the game window unfocused (Claude in the terminal), Exec ids per run.
+  - **With `-noPause`** (run 1):
+    - Editor: `isGamePaused` false; `spawn` `sleep 2` took 2.006 s real time / 2.005 s game time (`e1`).
+    - SP preview: false; 2.007 s / 2.002 s (`e2`).
+  - **Without `-noPause`** (run 2, the command line in the RPT confirms it):
+    - Editor: `isGamePaused` true and game `time` frozen at 3.252 across 11 s. `call` Execs answer in ~25 ms (`e0`, `e2`). `spawn` with no `sleep` runs (`e3`). `uiSleep 1` works (1.02 s, `e4`). `spawn` `sleep 2` times out at 8 s (`e1`).
+    - SP preview: same, paused (`e5`, `e7`); `spawn` `sleep 2` times out (`e6`).
+
+    So a missing No Pause leaves quick code working and stalls anything that waits on game time. The guide and the Workshop text say exactly that.
+  - The Eden editor itself pauses too, which the BI wiki didn't say.
+  - The timed-out scripts were terminated; no globals were left.
+- `/code-review`:
+  - Standards: no hard violations.
+  - Fixed:
+    - the `log_dir` row now documents `;log-error:<reason>`;
+    - the duplicated guide path between `build.ps1` and `release.ps1`;
+    - glossary casing in `glmcp.example.toml`;
+    - a lost space in `.hemtt/project.toml`.
+  - Left:
+    - the link check stays inline in `check.ps1` rather than going through `Step`. `Step` relies on `$LASTEXITCODE`, which a pure-PowerShell check doesn't set, and one block isn't worth a second helper.
+    - The "What it is" pitch lives in the guide, the Workshop text and `mod.cpp` on purpose (three media), with `releasing.md` saying to refresh the Workshop text.
+  - Spec:
+    - Fixed: "rejected by game" now covers every refusal (`unauthorized` and `game too old` come with that prefix too, `client.rs`), and the joined-client entry quotes the full RPT line.
+    - Left: the SSH section has no full-guide link, because 18 hasn't landed and the README no longer holds the recipe; 18 now carries the note.
+- Pending:
+  - `release.ps1 -DryRun` on `main` after the merge: the zip-root and `@glmcp\` `README.md` match the guide.
+  - The user's first-time read-through ending in `get_game_info`, which also confirms the Launcher labels: where No Pause, No Logs and BattlEye sit, and *Add local mod* vs *Add watched folder*.
+  - The landing page linking to the guide (outside the repo).
+  - The Mods-menu look of the new `mod.cpp` overview line.
