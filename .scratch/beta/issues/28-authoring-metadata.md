@@ -111,3 +111,8 @@ Commits on `feat/beta-28-authoring-metadata`: `2c1356d` (the work), `2c08dbf` (r
 - Over the live link: `CfgPatches` `name`/`author`/`authors[]`/`url` are right; `getLoadedModsInfo` lists `@gl-arma3-mcp` as "GravisLudum Arma 3 MCP" (read from `mod.cpp`); every file in `E:\A3REPO\@gl-arma3-mcp` is byte-identical to the build.
 - By the user: the Launcher, the main-menu logo and its mouse-over, the Mods menu picture, colour, overview and Website button all look right.
 - Still pending: `release.ps1 -DryRun` on `main` after the merge; `meta.cpp` after the first Workshop upload of `0.1.0` final.
+
+### 2026-11-21: release dry run passed
+
+- The user ran `.\release.ps1 0.1.0-rc.2 -DryRun` on `main` after PR #41: the notices step ran and the zip has `LICENSE` and `THIRD-PARTY-NOTICES.md` at its root and inside `@glmcp\`, plus `mod.cpp` and the three `.paa` files.
+- Only check left: after `0.1.0` final is first uploaded to Workshop, commit the `meta.cpp` the Publisher wrote and add that step to `docs/releasing.md`. Status stays open until then.
