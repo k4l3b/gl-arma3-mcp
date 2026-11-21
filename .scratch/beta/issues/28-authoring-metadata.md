@@ -22,7 +22,7 @@ Must land before `0.1.0` final, the first Release on Workshop (same deadline as 
 - `actionName` = "Website", `action` = the landing page.
 - `author` = "Kaleb @ GravisLudum".
 - `picture`, `logo`, `logoOver` point to the `.paa` files below (plain files in the mod root are allowed).
-- `dlcColor[]` only if the user supplies a brand colour (RGBA, 0–1).
+- `dlcColor[] = {0.47, 0.11, 0.15, 1};`: the badge's maroon ring (RGB 121, 28, 37), chosen by the user 2026-11-21.
 - No version (no field for it; the Launcher, `get_game_info` and the DLL show it). No `logoSmall` (only shown next to Eden entities a mod adds; this one adds none).
 - Booleans in `mod.cpp` are `1`/`0`, never `true`/`false`.
 
