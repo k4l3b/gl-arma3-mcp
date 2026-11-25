@@ -39,12 +39,51 @@ When the user presses Esc in Claude Code during a long `spawn`, Claude Code send
 
 ## Checks
 
-- [ ] Test in `server.rs` with the fake link: one Session starts two long `spawn` Execs (60 s timeout). A `cancel` for one sends `cancel` to the game right away for that Exec only, with no reply for it and the `cancelled (by caller)` log line. The other Exec still completes and gets its reply, and the Session stays open.
-- [ ] Test in `server.rs`: a `cancel` sent right after its Exec line, in the same write, still cancels it (no race with the spawned `execute`).
-- [ ] Test in `server.rs`: a `cancel` for an unknown id, for an Exec that already replied, and for an `info` id changes nothing. There is no reply, the Session stays open, and the `not pending` log line is written.
-- [ ] MCP server test against the mock game: cancelling the token of an `execute_sqf` call sends `cancel { id }` with that Exec's id. A concurrent `info` on the same Session still gets its reply.
-- [ ] `.\check.ps1` passes and `.\build.ps1` builds.
+- [x] Test in `server.rs` with the fake link: one Session starts two long `spawn` Execs (60 s timeout). A `cancel` for one sends `cancel` to the game right away for that Exec only, with no reply for it and the `cancelled (by caller)` log line. The other Exec still completes and gets its reply, and the Session stays open.
+- [x] Test in `server.rs`: a `cancel` sent right after its Exec line, in the same write, still cancels it (no race with the spawned `execute`).
+- [x] Test in `server.rs`: a `cancel` for an unknown id, for an Exec that already replied, and for an `info` id changes nothing. There is no reply, the Session stays open, and the `not pending` log line is written.
+- [x] MCP server test against the mock game: cancelling the token of an `execute_sqf` call sends `cancel { id }` with that Exec's id. A concurrent `info` on the same Session still gets its reply.
+- [x] `.\check.ps1` passes and `.\build.ps1` builds.
 - [ ] Live Eden check (`docs/live-eden-checks.md`), after a relaunch with the new build:
   - A throwaway PowerShell TCP client sends `hello` (protocol 4) and a `spawn` Exec of `sleep 20; GLMCP_t30 = true; diag_log "[t30] finished"` (60 s timeout). After 1 s it sends `cancel` for that id and keeps the Session open. The Extension log has `cancelled (by caller)`. After 25 s, through the `arma3` tools: `isNil "GLMCP_t30"` is true, and the RPT has `begin` but no `end` for that Exec and no `[t30] finished`. The client then sends `info` on the same Session and gets a reply.
   - **Needs the user:** during an `execute_sqf` `spawn` of `sleep 20; GLMCP_t30 = true` run by Claude, the user presses Esc. Same results: `cancelled (by caller)` in the Extension log, and `GLMCP_t30` nil after 25 s. The next `execute_sqf` works on the same Session.
   - Clean up with `GLMCP_t30 = nil`.
+
+## Comments
+
+### 2026-11-25: implemented
+
+Commits `d8bc1e1` (implementation, started from `4b5b5e4`) and `a3adf9b` (review fixes) on `feat/beta-30-cancel-one-exec`.
+
+- Protocol: `PROTOCOL_VERSION` 4, `Request::Cancel { id }`. Side fix: a refusal that names no Protocol version now says "protocol 2 or earlier"; it used to compute `PROTOCOL_VERSION - 1`, which would have said 3.
+- Extension (`server.rs`): the read loop keeps one oneshot per running Exec, keyed by request id. The entry is inserted before the Exec's task is spawned. `execute` waits for its result, its timeout, its Session closing or its caller's `cancel` (the `Stopped` enum). A stopped Exec goes through the existing `cancel` helper: no reply, `cancel` to the game, `cancelled (by caller)` in the log. A `cancel` for an id that has no live entry logs `cancel N: not pending`, and so does one that arrives after the Exec's wait has ended.
+- MCP server (`client.rs`):
+  - `GameClient::exec` takes a `CancellationToken`. `Session::send` races both the write and the reply wait against it.
+  - On cancel the request stops being pending, so a line still queued for the writer is skipped. A line already written is followed by `cancel { id }` (`send_cancel`), sent through `write_whole` with no pending entry (`id: None`).
+  - A cancel while the Session is still opening returns at once. `Cancelled` is never retried.
+- Tools (`tools.rs`): every handler takes rmcp's `CancellationToken`. `execute_sqf` hands it to `exec`. `get_game_info` and `read_rpt` stop waiting (`until_cancelled`). `list_instances` aborts its per-Instance queries.
+- Tests:
+  - `server.rs`: `a_cancel_stops_only_its_own_exec_and_the_session_stays_open`, `a_cancel_in_the_same_write_as_its_exec_still_cancels_it` (mutation-checked: inserting the entry inside the spawned task fails it), `a_cancel_for_an_id_not_pending_changes_nothing`.
+  - `tests/cancel.rs`: the client and tool seams, mutation-checked (no `cancel` write, no `until_cancelled`, no cancel during `open_session`).
+- Docs: CHANGELOG (`### Added` Esc, `### Changed` protocol 4), user guide `execute_sqf` row.
+
+`/code-review`:
+- Standards: no hard violation. Fixed:
+  - the stop reason (string constants plus an inverted `Result` in the `select!`) is now a `Stopped` enum and a `Waited` result;
+  - `cancel_once_written` → `send_cancel`, and the unclear `let this` is gone;
+  - one overlong doc comment rewrapped, and a sentence fragment reworded.
+
+  Left, as judgement calls:
+  - `write_whole`'s `id: Option<u64>` ("no reply expected" when `None`); it is documented, and a type for it would serve one call site.
+  - About 30 test call sites now pass `&CancellationToken::new()`. Every real caller of `exec` has a token, so a second, non-cancellable entry point would exist only for tests.
+  - Three fakes repeat a one-line `Cancel => continue` arm.
+  - "game" wording in comments, as in the existing code.
+  - No Troubleshooting entry for the "cancelled" error, since only the user's own Esc causes it.
+- Spec: no correctness bug found (the reviewer walked through every listed race). Fixed:
+  - Esc during a connect or reconnect had no effect until `open_session` finished (`an_exec_cancelled_while_its_session_opens_returns_at_once`).
+  - A `cancel` arriving after an Exec's wait had ended was logged nowhere.
+  - The MCP server test now runs an `info` alongside the cancel.
+
+  Left: the `list_instances` abort and the refusal-text fix, both small and needed.
+
+Pending: the live Eden check. It needs Arma relaunched with this build's Mod, and the live `arma3` MCP server rebuilt, because protocol 4 refuses the old one. The Esc step needs the user.
