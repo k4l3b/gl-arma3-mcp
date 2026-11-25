@@ -5,10 +5,20 @@ pub struct InstanceSpec {
     pub name: String,
     /// `host:port`, resolved at connect time.
     pub addr: String,
-    pub token: Option<String>,
-    /// Why this Instance can't be used (e.g. an unexpanded `${VAR}` Token). Every request to it
-    /// fails with this message; the other Instances keep working. Never holds a Token value.
-    pub problem: Option<String>,
+    pub token: TokenSetting,
+}
+
+/// What `--instance` says about the Token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenSetting {
+    /// No `token=`: `hello` carries none.
+    None,
+    /// The secret sent in `hello`.
+    Set(String),
+    /// A `token=` that can't work (e.g. an unexpanded `${VAR}`). Every request to this Instance
+    /// fails with this message and nothing is sent; the other Instances keep working. Never
+    /// holds a Token value.
+    Misconfigured(String),
 }
 
 pub fn parse_instance(s: &str) -> Result<InstanceSpec, String> {
@@ -23,33 +33,33 @@ pub fn parse_instance(s: &str) -> Result<InstanceSpec, String> {
     if host.is_empty() || port.parse::<u16>().is_err() {
         return Err(format!("invalid host:port {addr:?}"));
     }
-    let mut token = None;
-    let mut problem = None;
+    let mut token = TokenSetting::None;
     for opt in parts {
         match opt.split_once('=') {
-            // Claude Code passes an empty variable as is, and PowerShell turns an unquoted
-            // `${GLMCP_TOKEN}` into its own (empty) variable before Claude Code sees it.
-            Some(("token", "")) => {
-                problem = Some(
-                    "token is empty: if you used ${VAR}, the variable is empty or unset, or \
-                     PowerShell expanded it (use single quotes)"
-                        .to_string(),
-                );
-                token = None;
-            }
-            Some(("token", value)) => {
-                problem = unexpanded_variable(value).map(|var| {
-                    format!(
-                        "token is an unexpanded variable ${{{var}}}: set it as a Windows user \
-                         environment variable and restart Claude Code"
-                    )
-                });
-                token = Some(value.to_string());
-            }
+            Some(("token", value)) => token = token_setting(value),
             _ => return Err(format!("unknown instance option {opt:?} (supported: token=...)")),
         }
     }
-    Ok(InstanceSpec { name: name.trim().to_string(), addr: addr.to_string(), token, problem })
+    Ok(InstanceSpec { name: name.trim().to_string(), addr: addr.to_string(), token })
+}
+
+fn token_setting(value: &str) -> TokenSetting {
+    if value.is_empty() {
+        // Claude Code passes an empty variable as is, and PowerShell turns an unquoted
+        // `${GLMCP_TOKEN}` into its own (empty) variable before Claude Code sees it.
+        return TokenSetting::Misconfigured(
+            "token is empty: if you used ${VAR}, the variable is empty, or PowerShell expanded it \
+             (use single quotes)"
+                .into(),
+        );
+    }
+    match unexpanded_variable(value) {
+        Some(var) => TokenSetting::Misconfigured(format!(
+            "token is an unexpanded variable ${{{var}}}: set it as a Windows user environment \
+             variable and restart Claude Code"
+        )),
+        None => TokenSetting::Set(value.to_string()),
+    }
 }
 
 /// The variable name when `value` is `${NAME}` or `${NAME:-default}` that the MCP client did not
@@ -68,6 +78,10 @@ fn unexpanded_variable(value: &str) -> Option<&str> {
 mod tests {
     use super::*;
 
+    fn token_of(s: &str) -> TokenSetting {
+        parse_instance(s).unwrap().token
+    }
+
     #[test]
     fn parses_basic() {
         assert_eq!(
@@ -75,8 +89,7 @@ mod tests {
             InstanceSpec {
                 name: "local".into(),
                 addr: "127.0.0.1:9500".into(),
-                token: None,
-                problem: None
+                token: TokenSetting::None
             }
         );
     }
@@ -85,25 +98,28 @@ mod tests {
     fn parses_token() {
         let s = parse_instance("server=localhost:9501,token=a=b").unwrap();
         assert_eq!(s.addr, "localhost:9501");
-        assert_eq!(s.token.as_deref(), Some("a=b"));
+        assert_eq!(s.token, TokenSetting::Set("a=b".into()));
     }
 
     #[test]
     fn an_unexpanded_variable_misconfigures_the_instance() {
-        let s = parse_instance("server=127.0.0.1:9501,token=${GLMCP_TOKEN}").unwrap();
         assert_eq!(
-            s.problem.as_deref(),
-            Some(
+            token_of("server=127.0.0.1:9501,token=${GLMCP_TOKEN}"),
+            TokenSetting::Misconfigured(
                 "token is an unexpanded variable ${GLMCP_TOKEN}: set it as a Windows user \
                  environment variable and restart Claude Code"
+                    .into()
             )
         );
     }
 
     #[test]
     fn an_unexpanded_variable_with_a_default_names_only_the_variable() {
-        let s = parse_instance("server=127.0.0.1:9501,token=${GLMCP_TOKEN:-hunter2}").unwrap();
-        let problem = s.problem.unwrap();
+        let TokenSetting::Misconfigured(problem) =
+            token_of("server=127.0.0.1:9501,token=${GLMCP_TOKEN:-hunter2}")
+        else {
+            panic!("expected misconfigured");
+        };
         assert!(
             problem.starts_with("token is an unexpanded variable ${GLMCP_TOKEN}:"),
             "{problem}"
@@ -114,21 +130,22 @@ mod tests {
     #[test]
     fn a_token_that_only_looks_like_a_variable_is_a_token() {
         for token in ["${}", "${1A}", "${A B}", "x${A}", "${A}x", "$GLMCP_TOKEN"] {
-            let s = parse_instance(&format!("server=127.0.0.1:9501,token={token}")).unwrap();
-            assert_eq!(s.problem, None, "{token}");
-            assert_eq!(s.token.as_deref(), Some(token));
+            assert_eq!(
+                token_of(&format!("server=127.0.0.1:9501,token={token}")),
+                TokenSetting::Set(token.into()),
+                "{token}"
+            );
         }
     }
 
     #[test]
     fn an_empty_token_misconfigures_the_instance() {
-        let s = parse_instance("server=127.0.0.1:9501,token=").unwrap();
-        assert_eq!(s.token, None);
         assert_eq!(
-            s.problem.as_deref(),
-            Some(
-                "token is empty: if you used ${VAR}, the variable is empty or unset, or \
-                 PowerShell expanded it (use single quotes)"
+            token_of("server=127.0.0.1:9501,token="),
+            TokenSetting::Misconfigured(
+                "token is empty: if you used ${VAR}, the variable is empty, or PowerShell \
+                 expanded it (use single quotes)"
+                    .into()
             )
         );
     }

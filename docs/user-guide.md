@@ -218,7 +218,7 @@ The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a differ
 The MCP server didn't try to reach that game, because its `--instance` token can't work. Your other instances still work.
 
 - **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every terminal and restart Claude Code.
-- **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. Check `claude mcp get arma3`: it should show `token=${GLMCP_TOKEN}`. If it shows `token=`, register again with the `--instance` value in single quotes.
+- **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. If the variable holds the secret, register again with the `--instance` value in single quotes.
 
 ### "game too old"
 
