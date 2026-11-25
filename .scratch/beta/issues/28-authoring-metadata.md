@@ -1,6 +1,6 @@
 # Authoring metadata and images for the Mod, Extension and MCP server
 
-Status: ready-for-agent
+Status: ready-for-human
 
 None of the pieces presents itself properly yet. The Mod has no `mod.cpp`, so the Launcher and the in-game menus show no name, picture, logo or link. The Extension DLL carries no Windows version resource, so its Properties → Details tab is empty. The MCP server's `serverInfo` has only a name and version. `Cargo.toml` says `license = "MIT"` but there is no `LICENSE` file, and none of the third-party notices the binaries owe ship anywhere. Found 2026-11-21; grilled the same day.
 
