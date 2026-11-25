@@ -66,6 +66,10 @@ _Avoid_: command, job, request (alone)
 **Mode**:
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
 
+**Cancelled Exec**:
+An Exec the bridge stops before it finishes, because its timeout passed or its Session closed. Its script is stopped in the game and it never sends a result.
+_Avoid_: killed, aborted (aborted means code that a Script error stopped)
+
 **Script error**:
 An error the engine reports while compiling or running an Exec's SQF. It fails the Exec only when it stops the code (a syntax error, a runtime error that aborts the script, or an uncaught `throw`); errors the code survives are reported with the result.
 _Avoid_: SQF error, exception, crash
