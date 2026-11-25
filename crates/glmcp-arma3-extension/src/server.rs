@@ -211,9 +211,29 @@ where
     shared.log.event(|| format!("session {session} closed"));
 }
 
-/// Why a Cancelled Exec was stopped, as the Extension log says it.
-const SESSION_CLOSED: &str = "session closed";
-const BY_CALLER: &str = "by caller";
+/// Why a Cancelled Exec was stopped.
+#[derive(Debug, Clone, Copy)]
+enum Stopped {
+    SessionClosed,
+    ByCaller,
+}
+
+impl std::fmt::Display for Stopped {
+    /// As the Extension log says it: `cancelled (<why>)`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Stopped::SessionClosed => "session closed",
+            Stopped::ByCaller => "by caller",
+        })
+    }
+}
+
+/// How the wait for an Exec's result ended.
+enum Waited<T> {
+    /// Its result, or its timeout.
+    Done(T),
+    Stopped(Stopped),
+}
 
 /// One `exec` request as the client sent it.
 struct ExecRequest<'a> {
@@ -257,7 +277,7 @@ async fn execute(
     let mode = mode.as_str();
     shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
 
-    let log_cancelled = |exec_id: Option<&str>, why: &str| {
+    let log_cancelled = |exec_id: Option<&str>, why: Stopped| {
         let duration_ms = started.elapsed().as_millis();
         shared.log.event(|| {
             let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
@@ -267,11 +287,11 @@ async fn execute(
     // Stopped before this Exec got going (the client sent it and then left, or cancelled it,
     // at once): nothing reaches the game, so even a `call` Exec never runs.
     if closed.has_changed().is_err() {
-        log_cancelled(None, SESSION_CLOSED);
+        log_cancelled(None, Stopped::SessionClosed);
         return None;
     }
     if cancelled.try_recv().is_ok() {
-        log_cancelled(None, BY_CALLER);
+        log_cancelled(None, Stopped::ByCaller);
         return None;
     }
 
@@ -341,16 +361,18 @@ async fn execute(
             std::future::pending::<()>().await;
         }
     };
-    let stopped = tokio::select! {
+    let waited = tokio::select! {
         // A result that is already in wins over a stop that came at the same time.
         biased;
-        waited = tokio::time::timeout(Duration::from_millis(timeout_ms), &mut rx) => Err(waited),
-        _ = closed.changed() => Ok(SESSION_CLOSED),
-        _ = by_caller => Ok(BY_CALLER),
+        done = tokio::time::timeout(Duration::from_millis(timeout_ms), &mut rx) => Waited::Done(done),
+        _ = closed.changed() => Waited::Stopped(Stopped::SessionClosed),
+        _ = by_caller => Waited::Stopped(Stopped::ByCaller),
     };
-    let outcome_or_timeout = match stopped {
-        Err(waited) => waited,
-        Ok(why) => {
+    // From here on a `cancel` finds nothing to stop, and is logged as not pending.
+    drop(cancelled);
+    let outcome_or_timeout = match waited {
+        Waited::Done(done) => done,
+        Waited::Stopped(why) => {
             if cancel(shared, link, &exec_id) {
                 log_cancelled(some_id, why);
                 return None;

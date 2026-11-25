@@ -123,15 +123,42 @@ async fn a_cancelled_exec_tells_the_game_and_the_session_carries_on() {
     let seen = game.seen_when(|s| s.iter().any(is_exec)).await;
     let Some(Request::Exec { id, .. }) = seen.first().cloned() else { panic!("{seen:?}") };
 
+    // An `info` on the same Session at the same moment is unaffected.
+    let info = tokio::spawn({
+        let client = client.clone();
+        async move { client.info().await }
+    });
     cancel.cancel();
     let result = tokio::time::timeout(Duration::from_secs(1), exec).await;
     assert_eq!(result.expect("exec returns at once").unwrap(), Err(ClientError::Cancelled));
-    let seen = game.seen_when(|s| s.len() >= 2).await;
-    assert_eq!(seen.get(1), Some(&Request::Cancel { id }), "{seen:?}");
+    assert!(info.await.unwrap().is_ok());
+    let seen = game.seen_when(|s| s.contains(&Request::Cancel { id })).await;
+    assert!(seen.contains(&Request::Cancel { id }), "{seen:?}");
 
     // The Session is still open and still answers.
     assert!(client.is_connected().await);
     assert!(client.info().await.is_ok());
+}
+
+#[tokio::test]
+async fn an_exec_cancelled_while_its_session_opens_returns_at_once() {
+    // Accepts the connection but never answers `hello` (it would wait 5 s).
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let _game = tokio::spawn(async move {
+        let _held = listener.accept().await;
+        std::future::pending::<()>().await;
+    });
+    let client = client(port);
+    let cancel = CancellationToken::new();
+    let exec = tokio::spawn({
+        let (client, cancel) = (client.clone(), cancel.clone());
+        async move { client.exec("1".into(), ExecMode::Call, 60_000, &cancel).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    cancel.cancel();
+    let result = tokio::time::timeout(Duration::from_secs(1), exec).await;
+    assert_eq!(result.expect("exec returns at once").unwrap(), Err(ClientError::Cancelled));
 }
 
 #[tokio::test]
