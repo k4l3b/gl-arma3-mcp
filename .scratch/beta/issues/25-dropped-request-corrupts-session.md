@@ -32,6 +32,6 @@ Before issue 13 a cut-off line could happen too, but it only broke the dropped r
 
 ## Acceptance
 
-- [ ] Dropping a request future while its line is being written leaves the Session usable for the other pending requests: a line whose caller is aborted mid-write on a `duplex` pipe still goes out whole, and the next line follows it intact. Against the mock game (it stops reading after `hello`): a large Exec is aborted, the mock reads again, a concurrent `info` on the same Session gets a normal reply, and the Session is not closed with `Protocol`.
+- [ ] Dropping a request future while its line is being written leaves the Session usable for the other pending requests: a line whose caller is dropped mid-write on a `duplex` pipe still goes out whole, and the next line follows it intact. Against the mock game (it stops reading after `hello`): a large Exec is dropped (its task aborted), the mock reads again, a concurrent `info` on the same Session gets a normal reply, and the Session is not closed with `Protocol`.
 - [ ] A request dropped while it waits for the writer lock (queued behind a large line) never reaches the game.
 - [ ] `.\check.ps1` passes.
