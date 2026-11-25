@@ -16,7 +16,7 @@ use glmcp_protocol::{
     decode_line, encode_line,
 };
 use socket2::SockRef;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, Lines};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, oneshot};
@@ -272,10 +272,10 @@ impl SendFailure {
     }
 }
 
-/// One open Session. Many requests share it: each writes its line under `writer`, then waits
-/// for the reader task to route its reply.
+/// One open Session. Many requests share it: each writes its line whole under `writer` (see
+/// `write_whole`), then waits for the reader task to route its reply.
 struct Session {
-    writer: Mutex<OwnedWriteHalf>,
+    writer: Arc<Mutex<OwnedWriteHalf>>,
     shared: Arc<Shared>,
     reader: JoinHandle<()>,
 }
@@ -318,18 +318,28 @@ impl Session {
         let not_sent = |error| SendFailure { error, written: false };
         let rx = self.shared.wait_for(id, Kind::of(req)).map_err(not_sent)?;
         let _waiting = Waiting { shared: &self.shared, id };
-        let mut writer = self.writer.lock().await;
-        // The Session may have closed while this request waited for the writer (behind a large
-        // line); a closed Session takes no new lines, and nothing was sent yet.
-        if let Some(why) = &self.shared.pending().closed {
-            return Err(not_sent(ClientError::NotConnected(why.clone())));
-        }
-        let written = writer.write_all(encode_line(req).as_bytes()).await;
-        drop(writer);
-        if let Err(e) = written {
-            let error = ClientError::NotConnected(e.to_string());
-            self.shared.close(e.to_string(), ClientError::NotConnected);
-            return Err(not_sent(error));
+        // Asked once the writer is free. The Session may have closed while this request waited
+        // for the writer (behind a large line): a closed Session takes no new lines. A request
+        // dropped while it waited is no longer pending: its line is not sent.
+        let shared = self.shared.clone();
+        let wanted = move || {
+            let p = shared.pending();
+            p.closed.is_none() && p.waiters.contains_key(&id)
+        };
+        match write_whole(self.writer.clone(), encode_line(req), wanted).await {
+            Ok(Written::Whole) => {}
+            // This request is still waiting here, so its line was skipped because the Session
+            // closed; nothing was sent.
+            Ok(Written::Skipped) => {
+                let why = self.shared.pending().closed.clone();
+                let why = why.unwrap_or_else(|| "session closed".into());
+                return Err(not_sent(ClientError::NotConnected(why)));
+            }
+            Err(e) => {
+                let error = ClientError::NotConnected(e.to_string());
+                self.shared.close(e.to_string(), ClientError::NotConnected);
+                return Err(not_sent(error));
+            }
         }
         let sent = |error| SendFailure { error, written: true };
         match tokio::time::timeout(wait, rx).await {
@@ -562,7 +572,7 @@ impl GameClient {
             instance: self.spec.name.clone(),
         });
         let reader = tokio::spawn(read_replies(lines, shared.clone()));
-        Ok(Session { writer: Mutex::new(writer), shared, reader })
+        Ok(Session { writer: Arc::new(Mutex::new(writer)), shared, reader })
     }
 }
 
@@ -621,4 +631,73 @@ fn what(resp: &Response) -> String {
 
 fn unexpected(resp: &Response) -> ClientError {
     ClientError::Protocol(format!("unexpected reply: {}", what(resp)))
+}
+
+/// What happened to a line handed to `write_whole`.
+#[derive(Debug, PartialEq, Eq)]
+enum Written {
+    Whole,
+    /// `wanted` said no once the writer was free: nothing reached the stream.
+    Skipped,
+}
+
+/// Writes `line` to `writer` on a task of its own, so a line that has started always reaches the
+/// stream whole, even if the caller is dropped partway. A cut-off line would glue onto the next
+/// request's line, and the Extension's `Error` without an id would close the Session for every
+/// request on it. `wanted` is asked once the writer is held: a line whose caller is already gone
+/// is not sent at all. A task that fails to finish (panic) is an `io::Error`.
+async fn write_whole<W>(
+    writer: Arc<Mutex<W>>,
+    line: String,
+    wanted: impl FnOnce() -> bool + Send + 'static,
+) -> std::io::Result<Written>
+where
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let task = tokio::spawn(async move {
+        let mut w = writer.lock_owned().await;
+        if !wanted() {
+            return Ok(Written::Skipped);
+        }
+        w.write_all(line.as_bytes()).await?;
+        Ok(Written::Whole)
+    });
+    task.await.unwrap_or_else(|e| Err(std::io::Error::other(format!("write task failed: {e}"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, duplex};
+
+    #[tokio::test]
+    async fn a_line_whose_caller_is_dropped_mid_write_still_goes_out_whole() {
+        // A pipe that holds 64 bytes takes a long line in pieces, like a full socket.
+        let (ours, mut game) = duplex(64);
+        let writer = Arc::new(Mutex::new(ours));
+        let long = format!("{}\n", "a".repeat(10_000));
+        let dropped = tokio::spawn(write_whole(writer.clone(), long.clone(), || true));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        dropped.abort();
+        let next = tokio::spawn(write_whole(writer.clone(), "b\n".into(), || true));
+        let mut got = vec![0; long.len() + 2];
+        tokio::time::timeout(Duration::from_secs(5), game.read_exact(&mut got))
+            .await
+            .expect("both lines arrive")
+            .unwrap();
+        assert_eq!(String::from_utf8(got).unwrap(), format!("{long}b\n"));
+        assert_eq!(next.await.unwrap().unwrap(), Written::Whole);
+    }
+
+    #[tokio::test]
+    async fn an_unwanted_line_is_not_written() {
+        let (ours, mut game) = duplex(64);
+        let writer = Arc::new(Mutex::new(ours));
+        let skipped = write_whole(writer.clone(), "a\n".into(), || false).await.unwrap();
+        assert_eq!(skipped, Written::Skipped);
+        drop(writer);
+        let mut got = String::new();
+        game.read_to_string(&mut got).await.unwrap();
+        assert_eq!(got, "");
+    }
 }
