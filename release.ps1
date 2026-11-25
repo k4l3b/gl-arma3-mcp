@@ -262,6 +262,9 @@ try {
     Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $stage
     Copy-Item $notices $stage
     Copy-Item $notices (Join-Path $stage '@glmcp')
+    # Already rewritten above for this version: the whole history, read offline.
+    Copy-Item (Join-Path $PSScriptRoot 'CHANGELOG.md') $stage
+    Copy-Item (Join-Path $PSScriptRoot 'CHANGELOG.md') (Join-Path $stage '@glmcp')
     # ZipFile.CreateFromDirectory on .NET Framework writes '\' separators; zip entries need '/'.
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
