@@ -176,12 +176,14 @@ claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance 'server
 
 The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature). `GLMCP_TOKEN` holds the server's token; set it up as described next.
 
+Step by step, from installing the SSH server to logging in with a key and checking the connection (and what to do when this PC also runs a Dedicated server on 9501): [Reaching a remote Dedicated server over SSH](https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/remote-access.md).
+
 ### Keeping the token out of your Claude Code config
 
 `--instance ...,token=<secret>` works, but the secret then sits in plain text in Claude Code's config (`.mcp.json` in your project, which you might commit, or `.claude.json` in your user folder), in the command you might paste when asking for help, and in your PowerShell history. Keep it in an environment variable instead; Claude Code fills in `${GLMCP_TOKEN}` when it starts the MCP server:
 
 1. Press Start, type **environment variables**, open **Edit environment variables for your account**, and add a variable `GLMCP_TOKEN` whose value is the `token` from the game's `glmcp.toml`. (Avoid `setx`: the command, secret included, would land in your PowerShell history.)
-2. Close every terminal and restart Claude Code, so they see the new variable.
+2. Close every window of the app Claude Code runs in (all Windows Terminal windows, or the whole of VS Code), then reopen it and start Claude Code. A new tab or terminal inside an app that stayed open still lacks the variable.
 3. Register with `,token=${GLMCP_TOKEN}`, in **single quotes** in PowerShell: `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'`. Without them, PowerShell replaces `${GLMCP_TOKEN}` with nothing before Claude Code sees it.
 
 For several games with different tokens, use one variable each (e.g. `GLMCP_TOKEN_SERVER`). A plain `token=<secret>` is fine for a quick test on your own PC.
@@ -217,7 +219,7 @@ The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a differ
 
 The MCP server didn't try to reach that game, because its `--instance` token can't work. Your other instances still work.
 
-- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every terminal and restart Claude Code.
+- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every window of the app Claude Code runs in (Windows Terminal, VS Code), reopen it and start Claude Code. A new tab in an app that stayed open doesn't see the variable.
 - **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. If the variable holds the secret, register again with the `--instance` value in single quotes.
 
 ### "game too old"
