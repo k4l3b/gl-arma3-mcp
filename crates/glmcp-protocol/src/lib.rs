@@ -131,9 +131,9 @@ pub enum Request {
     Info {
         id: u64,
     },
-    /// The tail of the Instance's own RPT. Filters stack in this order: `exec` (the lines
-    /// between that Exec's markers), `pattern` (case-insensitive substring), `lines` (keep the
-    /// last N; the Extension applies a default and a maximum).
+    /// Lines of the Instance's own RPT, searched backward from its end. Filters stack in this
+    /// order: `exec` (the lines between that Exec's markers), `pattern` (case-insensitive
+    /// substring), `lines` (keep the last N; the Extension applies a default and a maximum).
     ReadRpt {
         id: u64,
         exec: Option<String>,
