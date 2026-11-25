@@ -351,10 +351,10 @@ impl Session {
                 // No longer pending, so a line still waiting for the writer is skipped; one that
                 // has started goes out whole, and then needs its `cancel`.
                 drop(waiting);
-                let this = self.cancel_once_written(req);
+                let send_cancel = self.send_cancel(req);
                 tokio::spawn(async move {
                     if let Ok(Ok(Written::Whole)) = write.await {
-                        this.await;
+                        send_cancel.await;
                     }
                 });
                 // Not known yet whether it went out: treated as sent, so it is never retried.
@@ -385,7 +385,7 @@ impl Session {
             replied = tokio::time::timeout(wait, rx) => replied,
             _ = cancel.cancelled() => {
                 drop(waiting);
-                tokio::spawn(self.cancel_once_written(req));
+                tokio::spawn(self.send_cancel(req));
                 return Err(sent(ClientError::Cancelled));
             }
         };
@@ -397,9 +397,9 @@ impl Session {
         }
     }
 
-    /// Writes the `cancel` for `req` if it is an Exec (nothing else runs on in the game). It gets
-    /// no reply; a failed write closes the Session like any other.
-    fn cancel_once_written(&self, req: &Request) -> impl Future<Output = ()> + Send + 'static {
+    /// Writes the `cancel` for `req` once awaited, if it is an Exec (nothing else runs on in the
+    /// game). It gets no reply; a failed write closes the Session like any other.
+    fn send_cancel(&self, req: &Request) -> impl Future<Output = ()> + Send + 'static {
         let line = match req {
             Request::Exec { id, .. } => Some(encode_line(&Request::Cancel { id: *id })),
             _ => None,
@@ -554,7 +554,11 @@ impl GameClient {
         wait: Duration,
         cancel: &CancellationToken,
     ) -> Result<Response, Failure> {
-        let (mut session, mut reused) = self.open_session().await?;
+        // Opening a Session can take seconds (connect, `hello`); nothing has been sent yet.
+        let (mut session, mut reused) = tokio::select! {
+            opened = self.open_session() => opened?,
+            _ = cancel.cancelled() => return Err(Failure::Request(ClientError::Cancelled)),
+        };
         // Bounded: under concurrency the retry may land on a Session another request just
         // opened, so `reused` alone does not stop a second retry.
         let mut retried = false;
@@ -715,7 +719,8 @@ enum Written {
 /// stream whole, even if the caller is dropped partway. A cut-off line would glue onto the next
 /// request's line, and the Extension's `Error` without an id would close the Session for every
 /// request on it. Once the writer is held, a line `shared` no longer wants (request `id` was
-/// dropped, or the Session closed; `None` for a line that expects no reply) is not sent at all. A failed write closes the Session from
+/// dropped, or the Session closed; `id` is `None` for a line that expects no reply) is not sent
+/// at all. A failed write closes the Session from
 /// the task, so it closes even when no caller is left to see the error. A task that fails to
 /// finish (panic) is an `io::Error`. Generic over the writer so tests can use an in-memory pipe,
 /// which takes part of a write (a Windows socket takes a whole line or nothing).
