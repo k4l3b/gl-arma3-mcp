@@ -14,6 +14,7 @@ use rmcp::model::{
 use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
+use tokio_util::sync::CancellationToken;
 
 use crate::client::{ClientError, GameClient};
 use crate::instances::InstanceSpec;
@@ -99,6 +100,19 @@ fn success(text: impl Into<String>) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
+/// `work`, unless the caller cancels the tool call first (e.g. Esc in Claude Code): then it is
+/// dropped, which is safe for any `GameClient` request (issue 25). Only for requests that leave
+/// nothing running on the Instance: an Exec takes the token itself, to have its script stopped.
+async fn until_cancelled<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T, ClientError>>,
+) -> Result<T, ClientError> {
+    tokio::select! {
+        done = work => done,
+        _ = cancel.cancelled() => Err(ClientError::Cancelled),
+    }
+}
+
 #[tool_router]
 impl ArmaServer {
     /// `specs` must not be empty; the first one is the default instance. Events go to `log`.
@@ -128,6 +142,7 @@ impl ArmaServer {
     pub async fn execute_sqf(
         &self,
         Parameters(p): Parameters<ExecuteSqfParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
         let client = match self.instance(p.instance.as_deref()) {
             Ok(c) => c,
@@ -142,7 +157,7 @@ impl ArmaServer {
             Ok(c) => c,
             Err(e) => return Ok(error(e.to_string())),
         };
-        Ok(match client.exec(code, mode, timeout_ms).await {
+        Ok(match client.exec(code, mode, timeout_ms, &cancel).await {
             Ok(r) => {
                 let exec = r.exec_id.as_ref().map(|e| format!("exec: {e}\n")).unwrap_or_default();
                 // A Lingering throw (ADR-0009) often explains a failure, so it is on both.
@@ -176,12 +191,13 @@ impl ArmaServer {
     pub async fn get_game_info(
         &self,
         Parameters(p): Parameters<InstanceParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
         let client = match self.instance(p.instance.as_deref()) {
             Ok(c) => c,
             Err(e) => return Ok(e),
         };
-        Ok(match client.info().await {
+        Ok(match until_cancelled(&cancel, client.info()).await {
             Ok(info) => {
                 let mut out = json!({ "instance": client.spec.name });
                 add_info(&mut out, info.as_ref());
@@ -195,12 +211,13 @@ impl ArmaServer {
     pub async fn read_rpt(
         &self,
         Parameters(p): Parameters<ReadRptParams>,
+        cancel: CancellationToken,
     ) -> Result<CallToolResult, McpError> {
         let client = match self.instance(p.instance.as_deref()) {
             Ok(c) => c,
             Err(e) => return Ok(e),
         };
-        Ok(match client.read_rpt(p.exec, p.pattern, p.lines).await {
+        Ok(match until_cancelled(&cancel, client.read_rpt(p.exec, p.pattern, p.lines)).await {
             Ok(r) => {
                 let mut out = format!("rpt: {}\n", r.file);
                 for note in &r.notes {
@@ -222,7 +239,10 @@ impl ArmaServer {
     #[tool(
         description = "List the configured Arma 3 instances (e.g. local client and dedicated server), whether each one is reachable, and its game context."
     )]
-    pub async fn list_instances(&self) -> Result<CallToolResult, McpError> {
+    pub async fn list_instances(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, McpError> {
         // All at once: an unreachable Instance costs its connect timeout, not everyone's.
         let queries: Vec<_> = self
             .instances
@@ -232,6 +252,24 @@ impl ArmaServer {
                 tokio::spawn(async move { client.info().await })
             })
             .collect();
+        let aborts: Vec<_> = queries.iter().map(|q| q.abort_handle()).collect();
+        let rows = tokio::select! {
+            rows = self.rows(queries) => rows,
+            _ = cancel.cancelled() => {
+                aborts.iter().for_each(|a| a.abort());
+                return Ok(error("cancelled"));
+            }
+        };
+        Ok(success(pretty(&serde_json::Value::Array(rows))))
+    }
+}
+
+impl ArmaServer {
+    /// One `list_instances` row per Instance, from its `info` query.
+    async fn rows(
+        &self,
+        queries: Vec<tokio::task::JoinHandle<Result<Option<GameInfo>, ClientError>>>,
+    ) -> Vec<serde_json::Value> {
         let mut rows = Vec::new();
         for (client, query) in self.instances.iter().zip(queries) {
             let info = query
@@ -251,7 +289,7 @@ impl ArmaServer {
             };
             rows.push(row);
         }
-        Ok(success(pretty(&serde_json::Value::Array(rows))))
+        rows
     }
 }
 
