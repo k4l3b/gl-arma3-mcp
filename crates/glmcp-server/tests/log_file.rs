@@ -20,6 +20,8 @@ fn fake_instance() -> u16 {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
                 let resp = match decode_line::<Request>(&line).unwrap() {
                     Request::Hello { .. } => Response::Hello { info: Some(info()) },
+                    // Gets no reply.
+                    Request::Cancel { .. } => continue,
                     Request::Info { id } => Response::Info { id, info: Some(info()) },
                     Request::Exec { id, .. } => Response::Exec {
                         id,

@@ -6,8 +6,13 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 ## Unreleased
 
+### Added
+
+- Pressing Esc in Claude Code while `execute_sqf` runs now stops the script in the game (a `spawn` script that sleeps or waits stops at once), instead of letting it run until it finishes or its timeout passes. Other requests to the same instance carry on.
+
 ### Changed
 
+- Protocol version 4: update the Mod and the MCP server together. A Mod and an MCP server from either side of this change refuse each other and say which one to update.
 - The token can stay out of your Claude Code config: register with `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'` and keep the secret in the `GLMCP_TOKEN` environment variable. An unset variable, or an empty `token=`, now marks only that instance as misconfigured, and every call to it says why, instead of failing with "unauthorized" or stopping the MCP server.
 
 ### Fixed
