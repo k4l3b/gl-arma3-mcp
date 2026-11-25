@@ -42,6 +42,9 @@ pub enum ClientError {
     Protocol(String),
     /// The extension rejected the request (e.g. "unauthorized").
     Remote(String),
+    /// The Instance's `--instance` value can't work (e.g. an unexpanded `${VAR}` Token), so
+    /// nothing is sent.
+    Misconfigured(String),
 }
 
 impl std::fmt::Display for ClientError {
@@ -51,6 +54,7 @@ impl std::fmt::Display for ClientError {
             ClientError::NoReply(ms) => write!(f, "protocol error: no reply within {ms} ms"),
             ClientError::Protocol(e) => write!(f, "protocol error: {e}"),
             ClientError::Remote(e) => write!(f, "rejected by game: {e}"),
+            ClientError::Misconfigured(e) => write!(f, "misconfigured: {e}"),
         }
     }
 }
@@ -524,6 +528,9 @@ impl GameClient {
     }
 
     async fn connect(&self) -> Result<Session, ClientError> {
+        if let Some(problem) = &self.spec.problem {
+            return Err(ClientError::Misconfigured(problem.clone()));
+        }
         let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&self.spec.addr))
             .await
             .map_err(|_| {

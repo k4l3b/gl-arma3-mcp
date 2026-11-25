@@ -167,6 +167,7 @@ fn client(port: u16) -> Arc<GameClient> {
         name: "local".into(),
         addr: format!("127.0.0.1:{port}"),
         token: None,
+        problem: None,
     }))
 }
 
@@ -226,6 +227,7 @@ async fn a_timeout_keeps_the_session() {
             name: "local".into(),
             addr: format!("127.0.0.1:{}", game.port),
             token: None,
+            problem: None,
         })
         .with_log(log.clone()),
     );
@@ -396,6 +398,7 @@ async fn list_instances_queries_instances_in_parallel() {
         name: name.into(),
         addr: format!("127.0.0.1:{port}"),
         token: None,
+        problem: None,
     };
     let server = ArmaServer::new(
         vec![spec("a", a.port), spec("b", b.port)],

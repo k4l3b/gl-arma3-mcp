@@ -178,6 +178,7 @@ fn client(port: u16) -> GameClient {
         name: "local".into(),
         addr: format!("127.0.0.1:{port}"),
         token: None,
+        problem: None,
     })
 }
 
@@ -437,6 +438,7 @@ mod tools {
                 name: "local".into(),
                 addr: format!("127.0.0.1:{port}"),
                 token: None,
+                problem: None,
             }],
             glmcp_protocol::log::Log::disabled(),
         )
@@ -616,6 +618,54 @@ mod tools {
         assert!(info.contains(&format!("\"mcp_server_version\": \"{PRODUCT_VERSION}\"")), "{info}");
         assert!(!info.contains("warning"), "{info}");
         assert!(list.contains("\"game\": \"Arma 3 2.22.154089"), "{list}");
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_misconfigured_instance_fails_with_its_problem_and_the_others_keep_working() {
+        let game = MockGame::start(0, None, answer("42")).await;
+        let s = ArmaServer::new(
+            vec![
+                glmcp_server::instances::parse_instance(&format!("local=127.0.0.1:{}", game.port))
+                    .unwrap(),
+                // Port 9 (discard): nothing should ever try to connect to it.
+                glmcp_server::instances::parse_instance("server=127.0.0.1:9,token=${GLMCP_TOKEN}")
+                    .unwrap(),
+            ],
+            glmcp_protocol::log::Log::disabled(),
+        );
+        const PROBLEM: &str = "token is an unexpanded variable ${GLMCP_TOKEN}";
+
+        let r = s.execute_sqf(params("1", Some("server"))).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.contains("\"server\"") && t.contains(PROBLEM), "{t}");
+
+        let r = s
+            .get_game_info(Parameters(InstanceParams { instance: Some("server".into()) }))
+            .await
+            .unwrap();
+        assert_eq!(r.is_error, Some(true));
+        assert!(text(&r).contains(PROBLEM), "{}", text(&r));
+
+        let r = s
+            .read_rpt(Parameters(ReadRptParams {
+                instance: Some("server".into()),
+                exec: None,
+                pattern: None,
+                lines: None,
+            }))
+            .await
+            .unwrap();
+        assert_eq!(r.is_error, Some(true));
+        assert!(text(&r).contains(PROBLEM), "{}", text(&r));
+
+        let list = text(&s.list_instances().await.unwrap());
+        assert!(list.contains(PROBLEM) && list.contains("\"connected\": true"), "{list}");
+
+        let r = s.execute_sqf(params("21*2", Some("local"))).await.unwrap();
+        assert_ne!(r.is_error, Some(true));
+        assert!(text(&r).contains("42"), "{}", text(&r));
         game.stop().await;
     }
 
