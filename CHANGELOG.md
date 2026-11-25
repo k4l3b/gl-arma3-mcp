@@ -11,6 +11,7 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ### Changed
 
+- `read_rpt` searches the whole RPT, not only its last 8 MB, so an old Exec or a rare `pattern` on a busy Dedicated server is found. On a very large file it stops after 10 s and says how far back it searched.
 - Protocol version 4: update the Mod and the MCP server together. A Mod and an MCP server from either side of this change refuse each other and say which one to update.
 - The token can stay out of your Claude Code config: register with `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'` and keep the secret in the `GLMCP_TOKEN` environment variable. An unset variable, or an empty `token=`, now marks only that instance as misconfigured, and every call to it says why, instead of failing with "unauthorized" or stopping the MCP server.
 

@@ -1,6 +1,6 @@
 # Stream the RPT scan with no window
 
-Status: ready-for-agent
+Status: done
 
 `read_rpt` (04) only ever searches the last 8 MB of the RPT. On a busy Dedicated server, a rare `pattern` ("the error from two hours ago"), an old `exec` id, or an Exec whose script logged more than 8 MB can lie further back, and Claude gets "not found". This issue replaces the fixed window with a backward streaming scan, so the search reaches the whole file within a time deadline.
 
@@ -42,8 +42,8 @@ This issue started as "Configurable RPT scan window" (a `glmcp.toml` key for the
 
 ## Checks
 
-- [ ] The deadline can be injected, so tests don't wait 10 s.
-- [ ] Tests at the Extension Session seam, with a small injected chunk size so cases cross chunk boundaries:
+- [x] The deadline can be injected, so tests don't wait 10 s.
+- [x] Tests at the Extension Session seam, with a small injected chunk size so cases cross chunk boundaries:
   - a chunk boundary inside a multi-byte character, and between the `\r` and `\n` of a CRLF;
   - an `exec` slice spanning several chunks; an `exec` begin marker more than 8 MB back (a generated file) is found;
   - a rare `pattern` more than 8 MB back is found;
@@ -51,5 +51,41 @@ This issue started as "Configurable RPT scan window" (a `glmcp.toml` key for the
   - a deadline hit before the begin marker gives the `(search stopped after 10 s)` message, and a deadline hit with lines found gives the `searched only the last N MB` note;
   - a line appended during the scan isn't returned;
   - the existing `read_rpt` tests pass unchanged, apart from those that used `SCAN_WINDOW` (rewritten to the new reach) and the old not-found message.
-- [ ] `.\check.ps1` passes and `.\build.ps1` builds.
-- [ ] Live Eden check (`docs/live-eden-checks.md`), after a relaunch with the new build: `diag_log` a unique tag, then write more than 8 MB to the RPT (e.g. a loop of long `diag_log` lines). `read_rpt` with `pattern` set to the tag finds it, and `read_rpt` with the `exec` id of the tagging Exec returns its lines.
+- [x] `.\check.ps1` passes and `.\build.ps1` builds.
+- [x] Live Eden check (`docs/live-eden-checks.md`), after a relaunch with the new build: `diag_log` a unique tag, then write more than 8 MB to the RPT (e.g. a loop of long `diag_log` lines). `read_rpt` with `pattern` set to the tag finds it, and `read_rpt` with the `exec` id of the tagging Exec returns its lines.
+
+## Comments
+
+### 2026-11-25: implemented
+
+Commits `2448828` (implementation, started from `80e703d`), `a4318cc` and `991e28b` (review fixes) on `improve/beta-20-stream-rpt-scan`.
+
+- Extension (`rpt.rs`): `scan_rpt` reads the RPT backward in 1 MB blocks from the length it had when the scan started. It splits on `
+` bytes before decoding, so a block boundary can't cut a character, and it carries a line that starts in an older block. `Selection` takes the lines newest first: `exec` (every `end` marker seen before `begin` restarts the slice), then `pattern`, then `lines`. It stops at `lines` lines or once the kept lines exceed 64 KB, at which point `cap` gives the same text and `truncated` as before. `ScanEnd` records why the scan stopped: filters satisfied, whole file, or the deadline with the bytes searched. `SCAN_WINDOW` is gone.
+- `Scan { block, deadline }` sits on `Shared` (default 1 MB / 10 s). Tests shrink both, and a `#[cfg(test)]` `after_block` hook appends to the RPT mid-scan.
+- Docs: `READ_RPT_DESCRIPTION`, the `READ_RPT_TIMEOUT` comment, the `ReadRpt` and `GameClient` doc comments, and a CHANGELOG line under `## Unreleased` (Changed).
+- `/code-review` (standards and spec):
+  - Fixed:
+    - The over-8 MB fixtures had lost their CRLF: the script that wrote them turned the `
+` escapes into real line breaks.
+    - "chunk" became "block": the glossary's Chunk is a piece of an Exec.
+    - `End` became `ScanEnd`, with one `how_far` helper for both messages.
+    - The fixtures share `this_run`/`filler`.
+    - Added the missing test, "lines found before the deadline come with the note".
+    - Dropped the stale "tail" wording.
+    - The rename also hit `exec_large_code_is_chunked`; it was restored in `991e28b`.
+  - Left as is:
+    - `carry` is unbounded. A single line longer than a block is copied again for each block, so the cost grows with the square of the line's length. Only a line several MB long would matter, and an RPT has none.
+    - A file that shrinks during the scan fails with "cannot read". An RPT doesn't shrink while the game runs.
+    - The 10 s / 15 s pairing across crates is kept in step by comments only (Decision 4).
+    - `Selection::push` returns a bare `bool`.
+- Mutation-checked: dropping the `` strip, or never skipping the empty segment after the last `
+`, fails 19 and 10 tests. Disabling the deadline fails both deadline-message tests.
+- Live Eden check, 2026-11-25: Arma 3 2.22.154089, Eden on VR, after a relaunch with the new build (Exec ids restarted at `e0`).
+  - `e0` wrote two `[t20]` lines with `diag_log`.
+  - `e1` wrote 9000 `diag_log` lines of 1000 characters. The RPT was then 9 166 853 bytes, with the tag 9 117 160 bytes (8.7 MiB) from the end.
+  - `read_rpt` with `pattern` `[t20]` returned both lines, with no note.
+  - `read_rpt` with `exec` `e0` returned its begin marker, both lines and its end marker, with no note.
+  - `read_rpt` with `exec` `e99` scanned the whole file and answered `Exec e99 not found in this RPT`.
+  - Unverified live: a deadline hit (it would need an RPT big enough to take 10 s to scan). Tests cover it.
+  - The registered `arma3` MCP server still shows the old tool description ("8 MB") until `.\live-mcp.ps1` is run again.

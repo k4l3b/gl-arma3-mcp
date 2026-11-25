@@ -34,6 +34,8 @@ pub struct Shared {
     pub log: Log,
     /// Where this process's RPT is (`read_rpt`).
     pub facts: Arc<ProcessFacts>,
+    /// How `read_rpt` scans it; tests shrink the block and the deadline.
+    pub scan: rpt::Scan,
     /// Whether the Addon registered the `ScriptError` EH; without it every Session is refused
     /// (ADR-0007). Assumed until an Addon reports otherwise.
     pub script_error_eh: AtomicBool,
@@ -52,6 +54,7 @@ impl Shared {
             token,
             log,
             facts: Arc::new(facts),
+            scan: rpt::Scan::default(),
             script_error_eh: AtomicBool::new(true),
             lingering_throw: RwLock::new(None),
             next_session: AtomicU64::new(0),
@@ -399,8 +402,8 @@ async fn execute(
 /// Logged as metadata only: which filters were used and how much was returned, never RPT text.
 async fn read_rpt(shared: &Arc<Shared>, session: &str, id: u64, filters: Filters) -> Response {
     let used = describe_filters(&filters);
-    let facts = shared.facts.clone();
-    let task = tokio::task::spawn_blocking(move || rpt::read_rpt(&facts, &filters));
+    let (facts, scan) = (shared.facts.clone(), shared.scan);
+    let task = tokio::task::spawn_blocking(move || rpt::read_rpt(&facts, &filters, &scan));
     let result = task.await.unwrap_or_else(|e| Err(format!("RPT read failed: {e}")));
     match result {
         Ok(r) => {
@@ -1114,7 +1117,7 @@ mod tests {
 
     mod read_rpt {
         use super::*;
-        use crate::rpt::ProcessFacts;
+        use crate::rpt::{Filters, ProcessFacts};
         use chrono::TimeZone;
         use std::path::{Path, PathBuf};
 
@@ -1144,7 +1147,17 @@ mod tests {
         }
 
         fn shared_with(facts: ProcessFacts, log: Log) -> (Arc<Shared>, Arc<FakeLink>) {
-            let shared = Arc::new(Shared::new(None, log, facts));
+            shared_scanning(facts, log, rpt::Scan::default())
+        }
+
+        fn shared_scanning(
+            facts: ProcessFacts,
+            log: Log,
+            scan: rpt::Scan,
+        ) -> (Arc<Shared>, Arc<FakeLink>) {
+            let mut shared = Shared::new(None, log, facts);
+            shared.scan = scan;
+            let shared = Arc::new(shared);
             *shared.info.write().unwrap() = Some(info(false, true));
             let link = Arc::new(FakeLink {
                 sent: Mutex::new(vec![]),
@@ -1163,6 +1176,179 @@ mod tests {
                 Request::ReadRpt { id: 1, exec: None, pattern: pattern.map(String::from), lines };
             c.send(&req).await;
             c.recv().await.unwrap()
+        }
+
+        /// A `ReadRpt` with these filters, scanned as `scan` says.
+        async fn read_scanned(facts: ProcessFacts, scan: rpt::Scan, filters: Filters) -> Response {
+            let (shared, link) = shared_scanning(facts, Log::disabled(), scan);
+            let mut c = connect(&shared, &link);
+            hello(&mut c, None).await;
+            let Filters { exec, pattern, lines } = filters;
+            c.send(&Request::ReadRpt { id: 1, exec, pattern, lines }).await;
+            c.recv().await.unwrap()
+        }
+
+        /// Reads `block` bytes per step, with no deadline in practice.
+        fn in_blocks(block: u64) -> rpt::Scan {
+            rpt::Scan { block, ..rpt::Scan::default() }
+        }
+
+        /// Stops after the first block of `block` bytes.
+        fn stopping_after(block: u64) -> rpt::Scan {
+            rpt::Scan { block, deadline: std::time::Duration::ZERO, ..rpt::Scan::default() }
+        }
+
+        fn this_run(text: impl AsRef<[u8]>) -> (tempfile::TempDir, ProcessFacts) {
+            let (dir, rpts) = appdata();
+            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
+            let facts = facts(dir.path(), CLIENT_EXE);
+            (dir, facts)
+        }
+
+        fn all_lines() -> Filters {
+            Filters { lines: Some(2000), ..Filters::default() }
+        }
+
+        /// Scanning in small blocks.
+        mod blocks {
+            use super::*;
+
+            #[tokio::test]
+            async fn a_block_boundary_never_cuts_a_character_or_a_crlf() {
+                let text = "añb\r\nñññ\r\n\r\nmixed\nlast";
+                for block in 1..=12 {
+                    let (_dir, facts) = this_run(text);
+                    let (_, text, ..) =
+                        rpt(read_scanned(facts, in_blocks(block), all_lines()).await);
+                    assert_eq!(text, "añb\nñññ\n\nmixed\nlast", "block {block}");
+                }
+            }
+
+            #[tokio::test]
+            async fn a_last_line_without_newline_keeps_its_carriage_return() {
+                // As `str::lines`: only a `\r` before `\n` is part of a line ending.
+                for block in [1, 2, 64] {
+                    let (_dir, facts) = this_run("a\r\nb\r");
+                    let (_, text, ..) =
+                        rpt(read_scanned(facts, in_blocks(block), all_lines()).await);
+                    assert_eq!(text, "a\nb\r", "block {block}");
+                }
+            }
+
+            #[tokio::test]
+            async fn an_exec_slice_spanning_blocks_is_whole() {
+                let text = "\"[GLMCP] exec e5 begin\"\r\nold\r\n\"[GLMCP] exec e5 end\"\r\n\
+                    \"[GLMCP] exec e5 begin\"\r\nnew 1\r\nnew 2\r\n\"[GLMCP] exec e5 end\"\r\n\
+                    tail\r\n\"[GLMCP] exec e5 end\"\r\n";
+                for block in [1, 3, 7, 16] {
+                    let (_dir, facts) = this_run(text);
+                    let filters = Filters { exec: Some("e5".into()), ..Filters::default() };
+                    let (_, text, _, notes) =
+                        rpt(read_scanned(facts, in_blocks(block), filters).await);
+                    assert_eq!(
+                        text, "\"[GLMCP] exec e5 begin\"\nnew 1\nnew 2\n\"[GLMCP] exec e5 end\"",
+                        "block {block}"
+                    );
+                    assert!(notes.is_empty(), "{notes:?}");
+                }
+            }
+
+            #[tokio::test]
+            async fn pattern_then_lines_across_blocks() {
+                let (_dir, facts) = numbered(300);
+                let filters =
+                    Filters { pattern: Some("LINE 1".into()), lines: Some(2), exec: None };
+                let (_, text, ..) = rpt(read_scanned(facts, in_blocks(5), filters).await);
+                assert_eq!(text, "line 198\nline 199");
+            }
+
+            #[tokio::test]
+            async fn a_line_appended_during_the_scan_is_not_returned() {
+                fn append(path: &Path) {
+                    use std::io::Write;
+                    let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+                    f.write_all(b"late\r\n").unwrap();
+                }
+                let (_dir, facts) = numbered(3);
+                let scan = rpt::Scan { after_block: Some(append), ..in_blocks(4) };
+                let (_, text, ..) = rpt(read_scanned(facts, scan, all_lines()).await);
+                assert_eq!(text, "line 1\nline 2\nline 3");
+            }
+        }
+
+        /// The deadline: what was found so far, and how far back the search got.
+        mod deadline {
+            use super::*;
+
+            const MB: u64 = 1024 * 1024;
+
+            #[tokio::test]
+            async fn a_pattern_cut_short_returns_what_it_found_with_a_note() {
+                let (_dir, facts) = larger_than_window();
+                let filters = Filters { pattern: Some("first".into()), ..Filters::default() };
+                let (_, text, _, notes) =
+                    rpt(read_scanned(facts, stopping_after(MB), filters).await);
+                assert_eq!(text, "");
+                assert_eq!(
+                    notes,
+                    vec![
+                        "searched only the last 1 MB of the RPT (stopped after 0 s); earlier \
+                         lines were not read"
+                            .to_string()
+                    ]
+                );
+            }
+
+            #[tokio::test]
+            async fn lines_found_before_the_deadline_come_with_the_note() {
+                let (_dir, facts) =
+                    this_run(format!("hit 0\r\n{}hit 1\r\nhit 2\r\n", filler(30_000)));
+                let filters = Filters { pattern: Some("hit".into()), ..Filters::default() };
+                let (_, text, _, notes) =
+                    rpt(read_scanned(facts, stopping_after(MB), filters).await);
+                assert_eq!(text, "hit 1\nhit 2");
+                assert_eq!(
+                    notes,
+                    vec![
+                        "searched only the last 1 MB of the RPT (stopped after 0 s); earlier \
+                         lines were not read"
+                            .to_string()
+                    ]
+                );
+            }
+
+            #[tokio::test]
+            async fn an_exec_cut_short_is_not_found_in_the_part_searched() {
+                let markers = "\"[GLMCP] exec e42 begin\"\r\n\"[GLMCP] exec e42 end\"\r\n";
+                let (_dir, facts) = larger_than_window_with(markers);
+                let filters = Filters { exec: Some("e42".into()), ..Filters::default() };
+                match read_scanned(facts, stopping_after(2 * MB), filters).await {
+                    Response::Error { message, .. } => assert_eq!(
+                        message,
+                        "Exec e42 not found in the last 2 MB of the RPT (search stopped after 0 s)"
+                    ),
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+
+            #[tokio::test]
+            async fn filters_satisfied_before_the_deadline_add_no_note() {
+                let (_dir, facts) = larger_than_window();
+                let (_, text, _, notes) =
+                    rpt(read_scanned(facts, stopping_after(MB), Filters::default()).await);
+                assert_eq!(text.lines().count(), 200);
+                assert!(notes.is_empty(), "{notes:?}");
+            }
+
+            #[tokio::test]
+            async fn a_file_read_whole_in_one_block_adds_no_note() {
+                let (_dir, facts) = numbered(3);
+                let filters = Filters { pattern: Some("absent".into()), ..Filters::default() };
+                let (_, text, _, notes) =
+                    rpt(read_scanned(facts, stopping_after(MB), filters).await);
+                assert_eq!(text, "");
+                assert!(notes.is_empty(), "{notes:?}");
+            }
         }
 
         /// `(file, text, truncated, notes)` of an `Rpt` reply.
@@ -1334,11 +1520,8 @@ mod tests {
 
         /// An RPT of this run with `n` numbered lines, `line 1` … `line n`.
         fn numbered(n: usize) -> (tempfile::TempDir, ProcessFacts) {
-            let (dir, rpts) = appdata();
             let text: String = (1..=n).map(|i| format!("line {i}\r\n")).collect();
-            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
-            let facts = facts(dir.path(), CLIENT_EXE);
-            (dir, facts)
+            this_run(text)
         }
 
         fn line_numbers(text: &str) -> Vec<usize> {
@@ -1386,50 +1569,38 @@ mod tests {
             assert_eq!(text, "line 198\nline 199");
         }
 
-        /// An RPT larger than 8 MB whose last 8 MB start inside the `BOUNDARY` line:
-        /// `FIRST`, filler, `BOUNDARY-START x… BOUNDARY-END`, `AFTER`, filler.
-        fn larger_than_window() -> (tempfile::TempDir, ProcessFacts) {
-            let filler = |n: usize| format!("{}\r\n", "f".repeat(98)).repeat(n);
-            // The last 8 MB: 103 bytes of the boundary line, then `AFTER` and filler.
-            let after = "AFTER\r\n";
-            let rest = rpt::SCAN_WINDOW as usize - 103 - after.len();
-            let tail = format!("{after}{}{}\r\n", filler(rest / 100), "f".repeat(rest % 100 - 2));
+        /// The window `read_rpt` searched before it scanned the whole file.
+        const OLD_WINDOW: usize = 8 * 1024 * 1024;
+
+        /// An RPT of this run over 8 MB: `FIRST`, filler, a long `BOUNDARY` line, then 8 MB
+        /// of filler. `exec_lines` go between `FIRST` and the filler.
+        fn larger_than_window_with(exec_lines: &str) -> (tempfile::TempDir, ProcessFacts) {
             let boundary = format!("BOUNDARY-START {} BOUNDARY-END\r\n", "x".repeat(500));
-            let text = format!("FIRST\r\n{}{boundary}{tail}", filler(1000));
-            assert_eq!(tail.len() + 103, rpt::SCAN_WINDOW as usize);
-            let (dir, rpts) = appdata();
-            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
-            let facts = facts(dir.path(), CLIENT_EXE);
-            (dir, facts)
+            let text = format!(
+                "FIRST\r\n{exec_lines}{}{boundary}{}",
+                filler(1000),
+                filler(OLD_WINDOW / 100)
+            );
+            this_run(text)
+        }
+
+        /// `n` lines of 100 bytes, CRLF included.
+        fn filler(n: usize) -> String {
+            format!("{}\r\n", "f".repeat(98)).repeat(n)
+        }
+
+        fn larger_than_window() -> (tempfile::TempDir, ProcessFacts) {
+            larger_than_window_with("")
         }
 
         #[tokio::test]
-        async fn reads_only_the_last_8_mb_and_drops_the_partial_first_line() {
+        async fn a_rare_pattern_more_than_8_mb_back_is_found() {
             let (_dir, facts) = larger_than_window();
-            let (_, first, ..) = rpt(read(facts.clone(), Some("first"), None).await);
-            assert_eq!(first, "");
-            let (_, boundary, ..) = rpt(read(facts.clone(), Some("boundary"), None).await);
-            assert_eq!(boundary, "");
-            let (_, after, ..) = rpt(read(facts, Some("after"), None).await);
-            assert_eq!(after, "AFTER");
-        }
-
-        /// An RPT of exactly `size` bytes: a `FIRST` line, then one long filler line.
-        fn rpt_of_size(size: usize) -> (tempfile::TempDir, ProcessFacts) {
-            let first = "FIRST\r\n";
-            let text = format!("{first}{}\r\n", "f".repeat(size - first.len() - 2));
-            assert_eq!(text.len(), size);
-            let (dir, rpts) = appdata();
-            write(&rpts, "Arma3_x64_2026-11-19_10-00-00.rpt", text);
-            let facts = facts(dir.path(), CLIENT_EXE);
-            (dir, facts)
-        }
-
-        #[tokio::test]
-        async fn a_file_one_byte_over_the_window_is_read_whole() {
-            let (_dir, facts) = rpt_of_size(rpt::SCAN_WINDOW as usize + 1);
-            let (_, first, ..) = rpt(read(facts, Some("first"), None).await);
+            let (_, first, _, notes) = rpt(read(facts.clone(), Some("first"), None).await);
             assert_eq!(first, "FIRST");
+            assert!(notes.is_empty(), "{notes:?}");
+            let (_, boundary, ..) = rpt(read(facts, Some("boundary"), None).await);
+            assert!(boundary.starts_with("BOUNDARY-START x") && boundary.ends_with("BOUNDARY-END"));
         }
 
         #[tokio::test]
@@ -1632,10 +1803,24 @@ mod tests {
             }
 
             #[tokio::test]
-            async fn exec_not_found_in_a_file_larger_than_the_window() {
+            async fn an_exec_begin_marker_more_than_8_mb_back_is_found() {
+                let markers = "\"[GLMCP] exec e42 begin\"\r\nmine\r\n\"[GLMCP] exec e42 end\"\r\n";
+                let (_dir, facts) = larger_than_window_with(markers);
+                let (_, text, _, notes) = rpt(read_exec_in(facts, "e42", None, None).await);
+                assert_eq!(
+                    text,
+                    "\"[GLMCP] exec e42 begin\"
+mine
+\"[GLMCP] exec e42 end\""
+                );
+                assert!(notes.is_empty(), "{notes:?}");
+            }
+
+            #[tokio::test]
+            async fn exec_not_found_in_a_file_larger_than_8_mb_searched_whole() {
                 let (_dir, facts) = larger_than_window();
                 let message = error_message(read_exec_in(facts, "e42", None, None).await);
-                assert_eq!(message, "Exec e42 not found in the last 8 MB of the RPT");
+                assert_eq!(message, "Exec e42 not found in this RPT");
             }
 
             #[tokio::test]
