@@ -22,7 +22,7 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::instances::InstanceSpec;
+use crate::instances::{InstanceSpec, TokenSetting};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -528,9 +528,13 @@ impl GameClient {
     }
 
     async fn connect(&self) -> Result<Session, ClientError> {
-        if let Some(problem) = &self.spec.problem {
-            return Err(ClientError::Misconfigured(problem.clone()));
-        }
+        let token = match &self.spec.token {
+            TokenSetting::None => None,
+            TokenSetting::Set(secret) => Some(secret.clone()),
+            TokenSetting::Misconfigured(why) => {
+                return Err(ClientError::Misconfigured(why.clone()));
+            }
+        };
         let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(&self.spec.addr))
             .await
             .map_err(|_| {
@@ -540,7 +544,7 @@ impl GameClient {
         let _ = stream.set_nodelay(true);
         let (r, mut writer) = stream.into_split();
         let mut lines = BufReader::new(r).lines();
-        let hello = Request::Hello { protocol: PROTOCOL_VERSION, token: self.spec.token.clone() };
+        let hello = Request::Hello { protocol: PROTOCOL_VERSION, token };
         writer
             .write_all(encode_line(&hello).as_bytes())
             .await

@@ -9,7 +9,7 @@ use glmcp_protocol::{
     encode_line,
 };
 use glmcp_server::client::{ClientError, GameClient};
-use glmcp_server::instances::InstanceSpec;
+use glmcp_server::instances::{InstanceSpec, TokenSetting};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -177,8 +177,7 @@ fn client(port: u16) -> GameClient {
     GameClient::new(InstanceSpec {
         name: "local".into(),
         addr: format!("127.0.0.1:{port}"),
-        token: None,
-        problem: None,
+        token: TokenSetting::None,
     })
 }
 
@@ -437,8 +436,7 @@ mod tools {
             vec![InstanceSpec {
                 name: "local".into(),
                 addr: format!("127.0.0.1:{port}"),
-                token: None,
-                problem: None,
+                token: TokenSetting::None,
             }],
             glmcp_protocol::log::Log::disabled(),
         )

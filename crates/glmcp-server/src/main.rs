@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::Parser;
 use glmcp_protocol::log::Log;
-use glmcp_server::instances::{InstanceSpec, parse_instance};
+use glmcp_server::instances::{InstanceSpec, TokenSetting, parse_instance};
 use glmcp_server::tools::ArmaServer;
 use rmcp::ServiceExt;
 
@@ -36,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
     }
     for i in &args.instances {
         eprintln!("glmcp-arma3-server: instance {} -> {}", i.name, i.addr);
-        if let Some(problem) = &i.problem {
+        if let TokenSetting::Misconfigured(problem) = &i.token {
             eprintln!("glmcp-arma3-server: instance {} misconfigured: {problem}", i.name);
         }
     }
@@ -79,11 +79,11 @@ fn open_log(dir: Option<&std::path::Path>) -> Log {
 fn started_line(instances: &[InstanceSpec]) -> String {
     let list: Vec<_> = instances
         .iter()
-        .map(|i| match (&i.problem, &i.token) {
-            (Some(problem), _) => format!("{}={} misconfigured: {problem}", i.name, i.addr),
-            (None, token) => {
-                let token = if token.is_some() { "yes" } else { "no" };
-                format!("{}={} token={token}", i.name, i.addr)
+        .map(|i| match &i.token {
+            TokenSetting::None => format!("{}={} token=no", i.name, i.addr),
+            TokenSetting::Set(_) => format!("{}={} token=yes", i.name, i.addr),
+            TokenSetting::Misconfigured(why) => {
+                format!("{}={} misconfigured: {why}", i.name, i.addr)
             }
         })
         .collect();
@@ -130,7 +130,10 @@ mod tests {
         let specs = [parse_instance("server=127.0.0.1:9501,token=").unwrap()];
         let line = started_line(&specs);
         assert!(
-            line.ends_with("started; instances: server=127.0.0.1:9501 misconfigured: token is empty: if you used ${VAR}, the variable is empty or unset, or PowerShell expanded it (use single quotes)"),
+            line.ends_with(
+                "started; instances: server=127.0.0.1:9501 misconfigured: token is empty: if you \
+                 used ${VAR}, the variable is empty, or PowerShell expanded it (use single quotes)"
+            ),
             "{line}"
         );
     }
