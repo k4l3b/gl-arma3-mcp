@@ -1,6 +1,6 @@
 # A request dropped mid-write can corrupt the Session for every other request
 
-Status: ready-for-agent
+Status: done
 
 Found by `/code-review` of issue 13 (`.scratch/beta/issues/13-concurrent-requests-per-instance.md`, review follow-ups).
 
@@ -32,6 +32,21 @@ Before issue 13 a cut-off line could happen too, but it only broke the dropped r
 
 ## Acceptance
 
-- [ ] Dropping a request future while its line is being written leaves the Session usable for the other pending requests: a line whose caller is dropped mid-write on a `duplex` pipe still goes out whole, and the next line follows it intact. Against the mock game (it stops reading after `hello`): a large Exec is dropped (its task aborted), the mock reads again, a concurrent `info` on the same Session gets a normal reply, and the Session is not closed with `Protocol`.
-- [ ] A request dropped while it waits for the writer lock (queued behind a large line) never reaches the game.
-- [ ] `.\check.ps1` passes.
+- [x] Dropping a request future while its line is being written leaves the Session usable for the other pending requests: a line whose caller is dropped mid-write on a `duplex` pipe still goes out whole, and the next line follows it intact. Against the mock game (it stops reading after `hello`): a large Exec is dropped (its task aborted), the mock reads again, a concurrent `info` on the same Session gets a normal reply, and the Session is not closed with `Protocol`.
+- [x] A request dropped while it waits for the writer lock (queued behind a large line) never reaches the game.
+- [x] `.\check.ps1` passes.
+
+## Comments
+
+### 2026-11-25: implemented
+
+Commits `2edd5e1` (implementation, started from `00fe649`) and `13c9563` (review fixes) on `fix/beta-25-dropped-request-corrupts-session`.
+
+- `Session::send` hands its line to `write_whole`, which writes it on a spawned task holding the writer with `lock_owned`: once started, a line is finished whatever happens to the caller. Once the writer is held, `Shared::still_wants(id)` skips a line whose request was dropped or whose Session closed. A failed write closes the Session from the task itself.
+- The Windows finding (a send takes a whole line or nothing) changed the test seam, with the user: the cut is tested on a `duplex` pipe (red on the old inline write); the mock-game tests (`tests/dropped_request.rs`) check the whole chain. The queued-drop test and the close-from-the-task test were mutation-checked.
+
+`/code-review`:
+- Standards: no rule broken. Fixed: "aborted" in Acceptance (glossary reserves it for a Script error) → "dropped"; the pending check the `send` closure did on `Shared`'s data is now `Shared::still_wants`; the `Skipped` arm names why its fallback can't happen. Left: `info()`/`client()` are now copied in four test files, as the repo does today; a shared `tests/common` is a possible follow-up.
+- Spec: Fixed: a write failing after its caller was dropped did not close the Session ("A failed write task … the Session closes"); the task closes it now (`a_failed_write_closes_the_session_even_with_its_caller_gone`). Left: a write task whose caller is gone keeps the socket open while a stalled game never reads; before, dropping the future released it. Every other request on that Session times out anyway, and a restarted game resets the socket, which fails the write. Left: the queued-drop mock test relies on Windows blocking the third 16 MB send; if buffering grows, it fails loudly rather than passing falsely.
+
+All Acceptance items passed. No manual check pending.
