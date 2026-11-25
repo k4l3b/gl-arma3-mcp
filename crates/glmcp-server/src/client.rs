@@ -30,7 +30,7 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Extra time on top of the execution timeout for the extension to report it.
 const EXEC_GRACE: Duration = Duration::from_secs(2);
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
-/// Reading up to 8 MB of RPT from disk.
+/// Scanning the RPT from disk: the Extension stops its scan after 10 s, so it replies first.
 const READ_RPT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -520,7 +520,8 @@ impl GameClient {
         result.map_err(ClientError::from)
     }
 
-    /// The tail of the Instance's RPT; the filters stack `exec` → `pattern` → `lines`.
+    /// Lines of the Instance's RPT, searched backward from its end; the filters stack
+    /// `exec` → `pattern` → `lines`.
     /// `Remote` carries the Extension's reason when it cannot read it (e.g. no RPT found).
     pub async fn read_rpt(
         &self,

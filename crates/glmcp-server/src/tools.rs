@@ -79,7 +79,7 @@ const READ_RPT_DESCRIPTION: &str = "Read the end of an instance's RPT (the Arma 
 - `lines`: how many of the last (matching) lines to return; default 200, maximum 2000.\n\
 Filters apply in that order: `exec`, then `pattern`, then `lines`.\n\
 \n\
-Only the last 8 MB of the file are searched and at most 64 KB are returned (the last lines); the reply says when it was truncated, so narrow the query with `pattern` or `lines`.";
+The whole file is searched backward from its end, stopping after 10 s on a very large file with a note saying how far back the search got. At most 64 KB are returned (the last lines); the reply says when it was truncated, so narrow the query with `pattern` or `lines`.";
 
 /// Says the reply was cut by the size cap.
 const RPT_TRUNCATED_NOTE: &str =
