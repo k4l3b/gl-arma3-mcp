@@ -14,7 +14,9 @@
 # Port used when running on a dedicated server (arma3server_x64.exe).
 # server_port = 9501
 
-# Shared secret. If set, the MCP server must send it (--instance name=host:port,token=...).
+# Shared secret. If set, the MCP server must send it. Register it as
+# --instance 'name=host:port,token=${GLMCP_TOKEN}' with the secret in the GLMCP_TOKEN environment
+# variable, so it stays out of your Claude Code config (see README.md in the Mod folder).
 # token = "change-me"
 
 # Folder for the extension's log file (Sessions, Execs, game context changes; never SQF code,

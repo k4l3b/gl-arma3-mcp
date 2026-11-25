@@ -106,7 +106,7 @@ They need not have the same version. When they can't work together, every tool f
 | `bind` | `127.0.0.1` | Address to listen on. Anything other than your own PC (loopback) requires `token`. |
 | `client_port` | `9500` | Port in the game (Eden, single player, MP host). |
 | `server_port` | `9501` | Port on a Dedicated server (`arma3server_x64.exe`). |
-| `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`). |
+| `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`; see [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config)). |
 | `log_dir` | none | Folder for the Mod's own log file: connections, requests and their outcome, never your code, results or the token. A relative path starts at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game run: `glmcp_<client\|server>_<date>_<time>.log`. If the folder can't be written, the bridge still runs and the RPT's `ready` line shows `;log-error:<reason>` after `listening:<port>`. |
 | `rpt_dir` | none | Folder holding the game's RPT, for `read_rpt`. Only for unusual setups: by default the `-profiles=` folder from the command line is used, else `%LOCALAPPDATA%\Arma 3`. A relative path starts at the folder holding `glmcp.toml`. |
 
@@ -116,7 +116,7 @@ The game reads `glmcp.toml` when the first mission opens. Once the bridge is lis
 
 | Option | Purpose |
 |---|---|
-| `--instance <name>=<host>:<port>` | One game to talk to; repeat it for several (e.g. `local` and `server`). The first one is the default when Claude doesn't name one. Add `,token=<secret>` when that game's `glmcp.toml` sets `token`. |
+| `--instance <name>=<host>:<port>` | One game to talk to; repeat it for several (e.g. `local` and `server`). The first one is the default when Claude doesn't name one. Add `,token=<secret>` when that game's `glmcp.toml` sets `token`; better, `,token=${GLMCP_TOKEN}` (see [below](#keeping-the-token-out-of-your-claude-code-config)). |
 | `--log-dir <folder>` | Write the MCP server's own log file (connections, one line per request with its outcome, errors; never your code, results or the token). One file per run: `glmcp_mcp_<date>_<time>_<pid>.log`. A relative path starts at the folder you started `claude` in. |
 
 To change the options, register again from the same folder: `claude mcp remove arma3`, then `claude mcp add` with the new ones (with `-s user` on both if you registered it for your user).
@@ -171,10 +171,20 @@ Keep `bind = "127.0.0.1"` on the server, set a `token` in its `glmcp.toml`, and 
 
 ```powershell
 ssh -N -L 9501:127.0.0.1:9501 user@server
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance server=127.0.0.1:9501,token=YOUR_TOKEN
+claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
 
-The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature).
+The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature). `GLMCP_TOKEN` holds the server's token; set it up as described next.
+
+### Keeping the token out of your Claude Code config
+
+`--instance ...,token=<secret>` works, but the secret then sits in plain text in Claude Code's config (`.mcp.json` in your project, which you might commit, or `.claude.json` in your user folder), in the command you might paste when asking for help, and in your PowerShell history. Keep it in an environment variable instead; Claude Code fills in `${GLMCP_TOKEN}` when it starts the MCP server:
+
+1. Press Start, type **environment variables**, open **Edit environment variables for your account**, and add a variable `GLMCP_TOKEN` whose value is the `token` from the game's `glmcp.toml`. (Avoid `setx`: the command, secret included, would land in your PowerShell history.)
+2. Close every terminal and restart Claude Code, so they see the new variable.
+3. Register with `,token=${GLMCP_TOKEN}`, in **single quotes** in PowerShell: `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'`. Without them, PowerShell replaces `${GLMCP_TOKEN}` with nothing before Claude Code sees it.
+
+For several games with different tokens, use one variable each (e.g. `GLMCP_TOKEN_SERVER`). A plain `token=<secret>` is fine for a quick test on your own PC.
 
 ## Troubleshooting
 
@@ -201,7 +211,14 @@ The game refused the request; the text after `rejected by game:` says why:
 
 ### "unauthorized"
 
-The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a different one. Register again with `,token=<the same secret>` on that `--instance`.
+The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a different one. If you registered with `,token=${GLMCP_TOKEN}`, check that the variable holds the same secret (and restart Claude Code after changing it). Otherwise register again with the same secret on that `--instance`.
+
+### "misconfigured: token is ..."
+
+The MCP server didn't try to reach that game, because its `--instance` token can't work. Your other instances still work.
+
+- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every terminal and restart Claude Code.
+- **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. If the variable holds the secret, register again with the `--instance` value in single quotes.
 
 ### "game too old"
 
