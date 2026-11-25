@@ -60,7 +60,7 @@ Live Eden check (Arma 3 2.22.154089, Eden on VR, after a relaunch with the new b
 - 25 s later (`e2`): `isNil "GLMCP_t09"` true, `keys GLMCP_handles` = `["e2"]`. RPT: `[GLMCP] exec e1 begin`, no `end`, no `[t09] finished`.
 - The `arma3` Session (`s0`) was unaffected throughout.
 
-The live check ran on the `1d29295` build. The review fixes change this path only by refactoring it (the shared `cancel` helper), plus the early return below, which unit tests cover.
+The live check first ran on the `1d29295` build and was run again on the `3965d2b` build (after the review fixes, Arma relaunched, Exec ids from `e0`) with the same results: `session s1 exec 1 (e1) cancelled (session closed) in 1012 ms`, then `session s1 closed` at the same millisecond. 25 s later (`e2`) `GLMCP_t09` was nil and `keys GLMCP_handles` = `["e2"]`; the RPT had `exec e1 begin`, no `end`, no `[t09] finished`.
 
 `/code-review`:
 - Standards: no rule broken. Fixed: the cancel sequence repeated in the timeout and Session-closed paths is now one `cancel` helper (which also no longer sends `cancel` for an Exec that has already finished when its timeout fires); `Exec` → `ExecRequest` (it collided with `Request::Exec` and the glossary's Exec); `waited` → `outcome_or_timeout`; the three wait-until-deadline loops in the tests are one `poll_until`. Left: `ExecRequest` copies the fields of `Request::Exec`; passing the request itself would mean a pattern match inside `execute`.
