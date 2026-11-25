@@ -797,7 +797,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exec_large_code_is_in_blocks() {
+    async fn exec_large_code_is_chunked() {
         let (shared, link) =
             setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
         let mut c = connect(&shared, &link);
@@ -1341,7 +1341,7 @@ mod tests {
             }
 
             #[tokio::test]
-            async fn a_file_read_whole_in_one_chunk_adds_no_note() {
+            async fn a_file_read_whole_in_one_block_adds_no_note() {
                 let (_dir, facts) = numbered(3);
                 let filters = Filters { pattern: Some("absent".into()), ..Filters::default() };
                 let (_, text, _, notes) =
