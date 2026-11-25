@@ -13,6 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 /// What the fake game does with one request.
 enum Act {
@@ -137,7 +138,8 @@ fn reply(req: &Request) -> String {
             script_errors: vec![],
             lingering_throw: None,
         },
-        Request::Hello { .. } => unreachable!(),
+        // These tests never cancel; a `cancel` gets no reply.
+        Request::Hello { .. } | Request::Cancel { .. } => unreachable!(),
     })
 }
 
@@ -177,7 +179,7 @@ fn exec(
 ) -> JoinHandle<Result<String, ClientError>> {
     let (c, code) = (c.clone(), code.to_string());
     tokio::spawn(async move {
-        let r = c.exec(code, ExecMode::Spawn, timeout_ms).await?;
+        let r = c.exec(code, ExecMode::Spawn, timeout_ms, &CancellationToken::new()).await?;
         Ok(r.result.unwrap_or_default())
     })
 }
@@ -402,7 +404,7 @@ async fn list_instances_queries_instances_in_parallel() {
         glmcp_protocol::log::Log::disabled(),
     );
     let started = Instant::now();
-    let r = server.list_instances().await.unwrap();
+    let r = server.list_instances(CancellationToken::new()).await.unwrap();
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_millis(1400), "{elapsed:?}");
     let text: String =

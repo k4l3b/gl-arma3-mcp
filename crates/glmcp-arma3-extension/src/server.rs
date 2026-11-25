@@ -1,8 +1,9 @@
 //! TCP listener and per-connection session handling.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use glmcp_protocol::{
@@ -10,7 +11,7 @@ use glmcp_protocol::{
     decode_line, encode_line,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
@@ -149,6 +150,9 @@ where
     });
     // Dropped when the read loop ends: this Session's pending Execs become Cancelled Execs.
     let (closed_tx, closed_rx) = watch::channel(());
+    // A way to cancel each running Exec, by its request id. Filled here, before the Exec's task
+    // is spawned, so a `cancel` read right after its Exec always finds it.
+    let cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> = Arc::default();
 
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
@@ -157,10 +161,19 @@ where
         match decode_line::<Request>(&line) {
             Ok(Request::Exec { id, code, mode, timeout_ms }) => {
                 let (shared, link, tx) = (shared.clone(), link.clone(), tx.clone());
-                let (session, closed) = (session.clone(), closed_rx.clone());
+                let (cancel_tx, cancelled) = oneshot::channel();
+                guard::lock(&cancels).insert(id, cancel_tx);
+                let stop = Stop { closed: closed_rx.clone(), cancelled };
+                let (session, cancels) = (session.clone(), cancels.clone());
                 tokio::spawn(async move {
                     let exec = ExecRequest { id, code: &code, mode, timeout_ms };
-                    let resp = execute(&shared, link.as_ref(), &session, closed, exec).await;
+                    let resp = execute(&shared, link.as_ref(), &session, stop, exec).await;
+                    // Its receiver went with `execute`; a newer Exec reusing the id keeps its own.
+                    let mut cancels = guard::lock(&cancels);
+                    if cancels.get(&id).is_some_and(|c| c.is_closed()) {
+                        cancels.remove(&id);
+                    }
+                    drop(cancels);
                     if let Some(resp) = resp {
                         let _ = tx.send(resp);
                     }
@@ -176,6 +189,13 @@ where
                     let _ = tx.send(read_rpt(&shared, &session, id, filters).await);
                 });
             }
+            Ok(Request::Cancel { id }) => {
+                let sender = guard::lock(&cancels).remove(&id);
+                // Fails when the Exec already finished: its receiver is gone.
+                if !sender.is_some_and(|c| c.send(()).is_ok()) {
+                    shared.log.event(|| format!("session {session} cancel {id}: not pending"));
+                }
+            }
             Ok(Request::Hello { .. }) => {
                 let _ = tx.send(Response::error(None, "already greeted"));
             }
@@ -190,6 +210,10 @@ where
     let _ = writer_task.await;
     shared.log.event(|| format!("session {session} closed"));
 }
+
+/// Why a Cancelled Exec was stopped, as the Extension log says it.
+const SESSION_CLOSED: &str = "session closed";
+const BY_CALLER: &str = "by caller";
 
 /// One `exec` request as the client sent it.
 struct ExecRequest<'a> {
@@ -209,32 +233,45 @@ fn cancel(shared: &Shared, link: &dyn GameLink, exec_id: &str) -> bool {
     pending
 }
 
-/// Runs one Exec until its result, its timeout, or its Session closing (`closed` sees its
-/// sender dropped). Returns the reply, or `None` when the Session closed: the Exec is then a
-/// Cancelled Exec, and nobody is left to reply to.
+/// What stops an Exec before its result or its timeout.
+struct Stop {
+    /// Sees its sender dropped when the Session closes.
+    closed: watch::Receiver<()>,
+    /// Fires when the caller sends `cancel` for this Exec.
+    cancelled: oneshot::Receiver<()>,
+}
+
+/// Runs one Exec until its result, its timeout, its Session closing or its caller cancelling
+/// it. Returns the reply, or `None` when it was stopped: it is then a Cancelled Exec, and
+/// nobody is waiting for a reply.
 async fn execute(
     shared: &Shared,
     link: &dyn GameLink,
     session: &str,
-    mut closed: watch::Receiver<()>,
+    stop: Stop,
     exec: ExecRequest<'_>,
 ) -> Option<Response> {
+    let Stop { mut closed, mut cancelled } = stop;
     let ExecRequest { id, code, mode, timeout_ms } = exec;
     let started = Instant::now();
     let mode = mode.as_str();
     shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
 
-    let log_cancelled = |exec_id: Option<&str>| {
+    let log_cancelled = |exec_id: Option<&str>, why: &str| {
         let duration_ms = started.elapsed().as_millis();
         shared.log.event(|| {
             let exec_id = exec_id.map(|e| format!(" ({e})")).unwrap_or_default();
-            format!("session {session} exec {id}{exec_id} cancelled (session closed) in {duration_ms} ms")
+            format!("session {session} exec {id}{exec_id} cancelled ({why}) in {duration_ms} ms")
         });
     };
-    // The Session closed before this Exec got going (the client sent it and left at once):
-    // nothing reaches the game, so even a `call` Exec never runs.
+    // Stopped before this Exec got going (the client sent it and then left, or cancelled it,
+    // at once): nothing reaches the game, so even a `call` Exec never runs.
     if closed.has_changed().is_err() {
-        log_cancelled(None);
+        log_cancelled(None, SESSION_CLOSED);
+        return None;
+    }
+    if cancelled.try_recv().is_ok() {
+        log_cancelled(None, BY_CALLER);
         return None;
     }
 
@@ -298,13 +335,24 @@ async fn execute(
     }
 
     let some_id = Some(exec_id.as_str());
-    let outcome_or_timeout = tokio::select! {
-        // A result that is already in wins over a Session that closed at the same time.
+    // Only a `cancel` stops the Exec, never a dropped sender (the Session let go of it).
+    let by_caller = async {
+        if (&mut cancelled).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let stopped = tokio::select! {
+        // A result that is already in wins over a stop that came at the same time.
         biased;
-        waited = tokio::time::timeout(Duration::from_millis(timeout_ms), &mut rx) => waited,
-        _ = closed.changed() => {
+        waited = tokio::time::timeout(Duration::from_millis(timeout_ms), &mut rx) => Err(waited),
+        _ = closed.changed() => Ok(SESSION_CLOSED),
+        _ = by_caller => Ok(BY_CALLER),
+    };
+    let outcome_or_timeout = match stopped {
+        Err(waited) => waited,
+        Ok(why) => {
             if cancel(shared, link, &exec_id) {
-                log_cancelled(some_id);
+                log_cancelled(some_id, why);
                 return None;
             }
             // The result arrived meanwhile: it is already in `rx`.
@@ -787,7 +835,8 @@ mod tests {
         drop(closed_tx);
         let exec =
             ExecRequest { id: 6, code: "hint \"x\"", mode: ExecMode::Call, timeout_ms: 1000 };
-        let resp = execute(&shared, link.as_ref(), "s0", closed, exec).await;
+        let (_cancel, cancelled) = oneshot::channel();
+        let resp = execute(&shared, link.as_ref(), "s0", Stop { closed, cancelled }, exec).await;
         assert_eq!(resp, None);
         assert!(link.sent.lock().unwrap().is_empty(), "something reached the game");
         let text = log_text_with(&dir, "cancelled").await;
@@ -834,6 +883,82 @@ mod tests {
         let cancelled = text.find("session s0 exec 4 (e0) cancelled (session closed) in ");
         let closed = text.find("session s0 closed");
         assert!(cancelled.is_some() && cancelled < closed, "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_only_its_own_exec_and_the_session_stays_open() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&spawn_exec(1, "sleep 30", 60_000)).await;
+        let first = nth_exec_id(&link, 0).await;
+        c.send(&spawn_exec(2, "sleep 30", 60_000)).await;
+        let second = nth_exec_id(&link, 1).await;
+
+        c.send(&Request::Cancel { id: 1 }).await;
+        assert!(cancel_sent(&link, &first, Duration::from_secs(1)).await, "Exec 1 not cancelled");
+        assert!(!cancel_sent(&link, &second, Duration::from_millis(100)).await, "Exec 2 cancelled");
+        let text = log_text_with(&dir, "cancelled").await;
+        assert!(text.contains("session s0 exec 1 (e0) cancelled (by caller) in "), "{text}");
+
+        // Exec 2 still gets its result, and it is the next reply: Exec 1 gets none.
+        shared.pending.push_chunk(&second, true, 0, 1, "done".into()).unwrap();
+        match c.recv().await.unwrap() {
+            Response::Exec { id, ok, result, .. } => {
+                assert_eq!((id, ok, result), (2, true, Some("done".into())));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // A late result for Exec 1 is refused, as after a timeout.
+        assert!(shared.pending.push_chunk(&first, true, 0, 1, "late".into()).is_err());
+        c.send(&Request::Info { id: 3 }).await;
+        assert!(matches!(c.recv().await, Some(Response::Info { id: 3, .. })));
+    }
+
+    #[tokio::test]
+    async fn a_cancel_in_the_same_write_as_its_exec_still_cancels_it() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        let both = encode_line(&spawn_exec(1, "sleep 30", 60_000))
+            + &encode_line(&Request::Cancel { id: 1 });
+        c.writer.write_all(both.as_bytes()).await.unwrap();
+        let text = log_text_with(&dir, "cancelled (by caller) in ").await;
+        assert!(text.contains("session s0 exec 1"), "{text}");
+        assert!(text.contains("cancelled (by caller) in "), "{text}");
+        assert!(!text.contains("not pending"), "{text}");
+        // Whether or not the Exec reached the game first, it does not run on.
+        let sent = link.sent.lock().unwrap().clone();
+        if let Some((_, d)) = sent.iter().find(|(f, _)| f == "exec") {
+            assert!(sent.iter().any(|(f, c)| f == "cancel" && c[0] == d[0]), "{sent:?}");
+        }
+        c.send(&Request::Info { id: 2 }).await;
+        assert!(matches!(c.recv().await, Some(Response::Info { id: 2, .. })));
+    }
+
+    #[tokio::test]
+    async fn a_cancel_for_an_id_not_pending_changes_nothing() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        // An Exec that already replied, an `info` id and an id never seen.
+        c.send(&spawn_exec(1, "1", 60_000)).await;
+        let done = nth_exec_id(&link, 0).await;
+        shared.pending.push_chunk(&done, true, 0, 1, "1".into()).unwrap();
+        assert!(matches!(c.recv().await, Some(Response::Exec { id: 1, ok: true, .. })));
+        c.send(&Request::Info { id: 2 }).await;
+        assert!(matches!(c.recv().await, Some(Response::Info { id: 2, .. })));
+        for id in [1, 2, 99] {
+            c.send(&Request::Cancel { id }).await;
+        }
+        // Nothing answers the cancels: the next reply is this `info`'s.
+        c.send(&Request::Info { id: 3 }).await;
+        assert!(matches!(c.recv().await, Some(Response::Info { id: 3, .. })));
+        assert!(!link.sent.lock().unwrap().iter().any(|(f, _)| f == "cancel"));
+        let text = log_text_with(&dir, "cancel 99: not pending").await;
+        for id in [1, 2, 99] {
+            assert!(text.contains(&format!("session s0 cancel {id}: not pending")), "{text}");
+        }
     }
 
     #[tokio::test]

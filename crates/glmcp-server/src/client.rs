@@ -21,6 +21,7 @@ use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, oneshot};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::instances::{InstanceSpec, TokenSetting};
 
@@ -45,6 +46,9 @@ pub enum ClientError {
     /// The Instance's `--instance` value can't work (e.g. an unexpanded `${VAR}` Token), so
     /// nothing is sent.
     Misconfigured(String),
+    /// The caller cancelled the request (e.g. Esc in Claude Code). An Exec that reached the game
+    /// was told to stop.
+    Cancelled,
 }
 
 impl std::fmt::Display for ClientError {
@@ -55,6 +59,7 @@ impl std::fmt::Display for ClientError {
             ClientError::Protocol(e) => write!(f, "protocol error: {e}"),
             ClientError::Remote(e) => write!(f, "rejected by game: {e}"),
             ClientError::Misconfigured(e) => write!(f, "misconfigured: {e}"),
+            ClientError::Cancelled => write!(f, "cancelled"),
         }
     }
 }
@@ -120,6 +125,7 @@ impl Kind {
             Request::Exec { .. } => Kind::Exec,
             Request::ReadRpt { .. } => Kind::Rpt,
             Request::Hello { .. } => unreachable!("hello is sent by connect, not request"),
+            Request::Cancel { .. } => unreachable!("cancel gets no reply, so it is never pending"),
         }
     }
 
@@ -189,11 +195,12 @@ impl Shared {
         Ok(rx)
     }
 
-    /// Whether request `id`'s line should still be written: the Session is open and the request
-    /// is still pending (a request dropped by its caller no longer is).
-    fn still_wants(&self, id: u64) -> bool {
+    /// Whether a line should still be written: the Session is open and, for a request that
+    /// expects a reply (`Some(id)`), it is still pending (a request dropped by its caller no
+    /// longer is).
+    fn still_wants(&self, id: Option<u64>) -> bool {
         let p = self.pending();
-        p.closed.is_none() && p.waiters.contains_key(&id)
+        p.closed.is_none() && id.is_none_or(|id| p.waiters.contains_key(&id))
     }
 
     /// Hands one reply line to the request waiting for it.
@@ -320,12 +327,41 @@ impl Session {
         Some(why)
     }
 
-    async fn send(&self, req: &Request, wait: Duration) -> Result<Response, SendFailure> {
+    /// Sends `req` and waits up to `wait` for its reply. When `cancel` fires first, the request
+    /// is given up; an Exec whose line went out is then followed by a `cancel` for it.
+    async fn send(
+        &self,
+        req: &Request,
+        wait: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Response, SendFailure> {
         let id = req.id().expect("only hello has no id");
         let not_sent = |error| SendFailure { error, written: false };
+        if cancel.is_cancelled() {
+            return Err(not_sent(ClientError::Cancelled));
+        }
         let rx = self.shared.wait_for(id, Kind::of(req)).map_err(not_sent)?;
-        let _waiting = Waiting { shared: &self.shared, id };
-        match write_whole(self.writer.clone(), encode_line(req), self.shared.clone(), id).await {
+        let waiting = Waiting { shared: &self.shared, id };
+        let line = encode_line(req);
+        let mut write =
+            tokio::spawn(write_whole(self.writer.clone(), line, self.shared.clone(), Some(id)));
+        let written = tokio::select! {
+            written = &mut write => written.unwrap_or_else(|e| Err(write_task_failed(e))),
+            _ = cancel.cancelled() => {
+                // No longer pending, so a line still waiting for the writer is skipped; one that
+                // has started goes out whole, and then needs its `cancel`.
+                drop(waiting);
+                let this = self.cancel_once_written(req);
+                tokio::spawn(async move {
+                    if let Ok(Ok(Written::Whole)) = write.await {
+                        this.await;
+                    }
+                });
+                // Not known yet whether it went out: treated as sent, so it is never retried.
+                return Err(SendFailure { error: ClientError::Cancelled, written: true });
+            }
+        };
+        match written {
             Ok(Written::Whole) => {}
             // This request is still here, so its entry is still pending (ids are unique, so no
             // reply can take it): the line was skipped because the Session closed (it may have
@@ -345,11 +381,34 @@ impl Session {
             }
         }
         let sent = |error| SendFailure { error, written: true };
-        match tokio::time::timeout(wait, rx).await {
+        let replied = tokio::select! {
+            replied = tokio::time::timeout(wait, rx) => replied,
+            _ = cancel.cancelled() => {
+                drop(waiting);
+                tokio::spawn(self.cancel_once_written(req));
+                return Err(sent(ClientError::Cancelled));
+            }
+        };
+        match replied {
             Err(_) => Err(sent(ClientError::NoReply(wait.as_millis()))),
             Ok(Ok(reply)) => reply.map_err(sent),
             // The Session dropped its pending requests without answering: it is gone.
             Ok(Err(_)) => Err(sent(ClientError::NotConnected("session closed".into()))),
+        }
+    }
+
+    /// Writes the `cancel` for `req` if it is an Exec (nothing else runs on in the game). It gets
+    /// no reply; a failed write closes the Session like any other.
+    fn cancel_once_written(&self, req: &Request) -> impl Future<Output = ()> + Send + 'static {
+        let line = match req {
+            Request::Exec { id, .. } => Some(encode_line(&Request::Cancel { id: *id })),
+            _ => None,
+        };
+        let (writer, shared) = (self.writer.clone(), self.shared.clone());
+        async move {
+            if let Some(line) = line {
+                let _ = write_whole(writer, line, shared, None).await;
+            }
         }
     }
 }
@@ -388,7 +447,8 @@ impl GameClient {
     }
 
     pub async fn info(&self) -> Result<Option<GameInfo>, ClientError> {
-        match self.request(&Request::Info { id: self.next_id() }, INFO_TIMEOUT).await {
+        let req = Request::Info { id: self.next_id() };
+        match self.request(&req, INFO_TIMEOUT, &CancellationToken::new()).await {
             Ok(Response::Info { info, .. }) => Ok(info),
             Ok(other) => {
                 let e = unexpected(&other);
@@ -404,16 +464,19 @@ impl GameClient {
         }
     }
 
+    /// Runs one Exec. When `cancel` fires first, it returns `Cancelled` at once and, if the
+    /// Exec reached the game, tells the game to stop it.
     pub async fn exec(
         &self,
         code: String,
         mode: ExecMode,
         timeout_ms: u64,
+        cancel: &CancellationToken,
     ) -> Result<ExecReply, ClientError> {
         let id = self.next_id();
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
-        let result = match self.request(&req, wait).await {
+        let result = match self.request(&req, wait, cancel).await {
             Ok(Response::Exec {
                 exec_id,
                 ok,
@@ -466,7 +529,7 @@ impl GameClient {
         lines: Option<u32>,
     ) -> Result<RptReply, ClientError> {
         let req = Request::ReadRpt { id: self.next_id(), exec, pattern, lines };
-        let result = match self.request(&req, READ_RPT_TIMEOUT).await {
+        let result = match self.request(&req, READ_RPT_TIMEOUT, &CancellationToken::new()).await {
             Ok(Response::Rpt { file, text, truncated, notes, .. }) => {
                 Ok(RptReply { file, text, truncated, notes })
             }
@@ -485,13 +548,18 @@ impl GameClient {
         result.map_err(ClientError::from)
     }
 
-    async fn request(&self, req: &Request, wait: Duration) -> Result<Response, Failure> {
+    async fn request(
+        &self,
+        req: &Request,
+        wait: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Response, Failure> {
         let (mut session, mut reused) = self.open_session().await?;
         // Bounded: under concurrency the retry may land on a Session another request just
         // opened, so `reused` alone does not stop a second retry.
         let mut retried = false;
         loop {
-            let failed = match session.send(req, wait).await {
+            let failed = match session.send(req, wait, cancel).await {
                 Ok(Response::Error { message, .. }) => {
                     return Err(Failure::Request(ClientError::Remote(message)));
                 }
@@ -599,9 +667,8 @@ fn refusal_text(message: String, protocol: Option<u32>, product_version: Option<
              Workshop)"
         ),
         None => format!(
-            "the Instance runs an older Mod (protocol {} or earlier); {ours}: update the Mod (Steam \
-             Workshop)",
-            PROTOCOL_VERSION - 1
+            "the Instance runs an older Mod (protocol 2 or earlier); {ours}: update the Mod (Steam \
+             Workshop)"
         ),
     }
 }
@@ -648,7 +715,7 @@ enum Written {
 /// stream whole, even if the caller is dropped partway. A cut-off line would glue onto the next
 /// request's line, and the Extension's `Error` without an id would close the Session for every
 /// request on it. Once the writer is held, a line `shared` no longer wants (request `id` was
-/// dropped, or the Session closed) is not sent at all. A failed write closes the Session from
+/// dropped, or the Session closed; `None` for a line that expects no reply) is not sent at all. A failed write closes the Session from
 /// the task, so it closes even when no caller is left to see the error. A task that fails to
 /// finish (panic) is an `io::Error`. Generic over the writer so tests can use an in-memory pipe,
 /// which takes part of a write (a Windows socket takes a whole line or nothing).
@@ -656,7 +723,7 @@ async fn write_whole<W>(
     writer: Arc<Mutex<W>>,
     line: String,
     shared: Arc<Shared>,
-    id: u64,
+    id: Option<u64>,
 ) -> std::io::Result<Written>
 where
     W: AsyncWrite + Unpin + Send + 'static,
@@ -672,7 +739,11 @@ where
         }
         Ok(Written::Whole)
     });
-    task.await.unwrap_or_else(|e| Err(std::io::Error::other(format!("write task failed: {e}"))))
+    task.await.unwrap_or_else(|e| Err(write_task_failed(e)))
+}
+
+fn write_task_failed(e: tokio::task::JoinError) -> std::io::Error {
+    std::io::Error::other(format!("write task failed: {e}"))
 }
 
 #[cfg(test)]
@@ -701,10 +772,11 @@ mod tests {
         let writer = Arc::new(Mutex::new(ours));
         let shared = pending(&[1, 2]);
         let long = format!("{}\n", "a".repeat(10_000));
-        let dropped = tokio::spawn(write_whole(writer.clone(), long.clone(), shared.clone(), 1));
+        let dropped =
+            tokio::spawn(write_whole(writer.clone(), long.clone(), shared.clone(), Some(1)));
         tokio::time::sleep(Duration::from_millis(50)).await;
         dropped.abort();
-        let next = tokio::spawn(write_whole(writer.clone(), "b\n".into(), shared.clone(), 2));
+        let next = tokio::spawn(write_whole(writer.clone(), "b\n".into(), shared.clone(), Some(2)));
         let mut got = vec![0; long.len() + 2];
         tokio::time::timeout(Duration::from_secs(5), game.read_exact(&mut got))
             .await
@@ -718,7 +790,8 @@ mod tests {
     async fn a_line_no_longer_pending_is_not_written() {
         let (ours, mut game) = duplex(64);
         let writer = Arc::new(Mutex::new(ours));
-        let skipped = write_whole(writer.clone(), "a\n".into(), pending(&[]), 1).await.unwrap();
+        let skipped =
+            write_whole(writer.clone(), "a\n".into(), pending(&[]), Some(1)).await.unwrap();
         assert_eq!(skipped, Written::Skipped);
         drop(writer);
         let mut got = String::new();
@@ -733,7 +806,8 @@ mod tests {
         let shared = pending(&[1]);
         // The writer is busy, so the line waits; its caller then goes away.
         let busy = writer.clone().lock_owned().await;
-        let dropped = tokio::spawn(write_whole(writer.clone(), "a\n".into(), shared.clone(), 1));
+        let dropped =
+            tokio::spawn(write_whole(writer.clone(), "a\n".into(), shared.clone(), Some(1)));
         tokio::time::sleep(Duration::from_millis(50)).await;
         dropped.abort();
         drop(game);

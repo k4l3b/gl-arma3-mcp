@@ -13,6 +13,7 @@ use glmcp_server::instances::{InstanceSpec, TokenSetting};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 type Handler = Arc<dyn Fn(&str) -> (bool, String) + Send + Sync>;
 
@@ -80,6 +81,8 @@ impl MockGame {
                             None => Response::Hello { info: Some(info.clone()) },
                         },
                         Request::Info { id } => Response::Info { id, info: Some(info.clone()) },
+                        // Gets no reply.
+                        Request::Cancel { .. } => continue,
                         Request::ReadRpt { id, exec, pattern, lines } => {
                             read_rpt_reply(id, exec, pattern, lines)
                         }
@@ -189,7 +192,8 @@ fn free_port() -> u16 {
 async fn exec_against_mock() {
     let game = MockGame::start(0, None, answer("42")).await;
     let c = client(game.port);
-    let reply = c.exec("21*2".into(), ExecMode::Call, 1000).await.unwrap();
+    let reply =
+        c.exec("21*2".into(), ExecMode::Call, 1000, &CancellationToken::new()).await.unwrap();
     assert!(reply.ok);
     assert_eq!(reply.result.as_deref(), Some("42"));
     assert_eq!(reply.exec_id.as_deref(), Some("e41"));
@@ -208,7 +212,7 @@ async fn info_against_mock() {
 async fn not_connected_when_no_server() {
     let c = client(free_port());
     assert!(matches!(
-        c.exec("1".into(), ExecMode::Call, 1000).await,
+        c.exec("1".into(), ExecMode::Call, 1000, &CancellationToken::new()).await,
         Err(ClientError::NotConnected(_))
     ));
     assert!(!c.is_connected().await);
@@ -220,19 +224,27 @@ async fn reconnects_after_restart() {
     let port = game.port;
     let c = client(port);
     assert_eq!(
-        c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(),
+        c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new())
+            .await
+            .unwrap()
+            .result
+            .as_deref(),
         Some("first")
     );
 
     game.stop().await;
     assert!(matches!(
-        c.exec("x".into(), ExecMode::Call, 1000).await,
+        c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await,
         Err(ClientError::NotConnected(_))
     ));
 
     let game = MockGame::start(port, None, answer("second")).await;
     assert_eq!(
-        c.exec("x".into(), ExecMode::Call, 1000).await.unwrap().result.as_deref(),
+        c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new())
+            .await
+            .unwrap()
+            .result
+            .as_deref(),
         Some("second")
     );
     game.stop().await;
@@ -249,7 +261,7 @@ async fn first_call_after_restart_succeeds() {
 
     game.stop().await;
     let game = MockGame::start(port, None, answer("second")).await;
-    let reply = c.exec("x".into(), ExecMode::Call, 1000).await.unwrap();
+    let reply = c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await.unwrap();
     assert_eq!(reply.result.as_deref(), Some("second"));
 
     game.stop().await;
@@ -283,6 +295,8 @@ async fn game_dying_on(dies_on: fn(&Request) -> bool) -> (u16, Arc<AtomicUsize>,
                 let resp = match req {
                     Request::Hello { .. } => Response::Hello { info: Some(game_info()) },
                     Request::Info { id } => Response::Info { id, info: Some(game_info()) },
+                    // Gets no reply.
+                    Request::Cancel { .. } => continue,
                     Request::ReadRpt { id, exec, pattern, lines } => {
                         read_rpt_reply(id, exec, pattern, lines)
                     }
@@ -310,7 +324,7 @@ async fn exec_is_not_retried_once_it_was_sent() {
     let (port, seen, task) = game_dying_on(|r| matches!(r, Request::Exec { .. })).await;
     let c = client(port);
     c.info().await.unwrap();
-    let r = c.exec("x".into(), ExecMode::Call, 1000).await;
+    let r = c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await;
     assert!(matches!(r, Err(ClientError::NotConnected(_))), "{r:?}");
     assert_eq!(seen.load(Ordering::SeqCst), 1);
     task.abort();
@@ -330,7 +344,8 @@ async fn info_is_retried_on_a_new_session() {
 #[tokio::test]
 async fn unauthorized_maps_to_remote_error() {
     let game = MockGame::start(0, Some(Response::error(None, "unauthorized")), answer("")).await;
-    let r = client(game.port).exec("x".into(), ExecMode::Call, 1000).await;
+    let r =
+        client(game.port).exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await;
     assert!(matches!(r, Err(ClientError::Remote(ref m)) if m == "unauthorized"), "{r:?}");
     game.stop().await;
 }
@@ -390,7 +405,10 @@ async fn a_protocol_2_extension_is_an_older_mod() {
 async fn exec_error_reply_is_not_ok() {
     let game =
         MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
-    let reply = client(game.port).exec("x".into(), ExecMode::Spawn, 5).await.unwrap();
+    let reply = client(game.port)
+        .exec("x".into(), ExecMode::Spawn, 5, &CancellationToken::new())
+        .await
+        .unwrap();
     assert!(!reply.ok);
     assert_eq!(reply.error.as_deref(), Some("timeout after 5 ms"));
     assert_eq!(reply.exec_id.as_deref(), Some("e41"));
@@ -411,7 +429,7 @@ async fn silent_game_times_out() {
         tokio::time::sleep(Duration::from_secs(30)).await;
     });
     let started = std::time::Instant::now();
-    let r = client(port).exec("x".into(), ExecMode::Call, 10).await;
+    let r = client(port).exec("x".into(), ExecMode::Call, 10, &CancellationToken::new()).await;
     assert!(r.is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
     task.abort();
@@ -454,7 +472,10 @@ mod tools {
     #[tokio::test]
     async fn execute_sqf_tool_formats_result() {
         let game = MockGame::start(0, None, answer("42")).await;
-        let r = server(game.port).execute_sqf(params("21*2", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("21*2", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_ne!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("42") && t.contains("duration:"), "{t}");
@@ -469,7 +490,10 @@ mod tools {
             "... and 3 more".to_string(),
         ];
         let game = MockGame::start_with_script_errors(0, None, answer("nil"), errors).await;
-        let r = server(game.port).execute_sqf(params("[1, 2] select 5", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("[1, 2] select 5", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_ne!(r.is_error, Some(true), "survived errors keep the Exec a success");
         assert_eq!(
             text(&r).split("\n\nexec:").next().unwrap(),
@@ -484,7 +508,10 @@ mod tools {
     #[tokio::test]
     async fn execute_sqf_tool_sends_code_with_comments_blanked() {
         let game = MockGame::start(0, None, Arc::new(|code| (true, code.to_string()))).await;
-        let r = server(game.port).execute_sqf(params("1 // a\n\"// b\"", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1 // a\n\"// b\"", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_ne!(r.is_error, Some(true));
         assert!(text(&r).starts_with("1     \n\"// b\"\n\nexec:"), "{}", text(&r));
         game.stop().await;
@@ -499,7 +526,10 @@ mod tools {
             (true, "1".to_string())
         });
         let game = MockGame::start(0, None, handler).await;
-        let r = server(game.port).execute_sqf(params("1;\n/* a\n2", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1;\n/* a\n2", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert_eq!(text(&r), "unclosed /* comment at line 2");
         assert_eq!(sent.load(Ordering::SeqCst), 0);
@@ -510,7 +540,10 @@ mod tools {
     async fn execute_sqf_tool_shows_exec_id_on_error() {
         let game =
             MockGame::start(0, None, Arc::new(|_| (false, "timeout after 5 ms".to_string()))).await;
-        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("timeout after 5 ms") && t.contains("\nexec: e41\n"), "{t}");
@@ -521,7 +554,10 @@ mod tools {
     async fn execute_sqf_tool_reports_game_error() {
         let game =
             MockGame::start(0, None, Arc::new(|_| (false, "game not ready".to_string()))).await;
-        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("game not ready"), "{t}");
@@ -532,14 +568,20 @@ mod tools {
 
     #[tokio::test]
     async fn execute_sqf_tool_not_connected_is_error() {
-        let r = server(free_port()).execute_sqf(params("1", None)).await.unwrap();
+        let r = server(free_port())
+            .execute_sqf(params("1", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains("not connected"), "{}", text(&r));
     }
 
     #[tokio::test]
     async fn unknown_instance_lists_valid_ones() {
-        let r = server(free_port()).execute_sqf(params("1", Some("nope"))).await.unwrap();
+        let r = server(free_port())
+            .execute_sqf(params("1", Some("nope")), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains("local"));
     }
@@ -562,7 +604,7 @@ mod tools {
             pattern: Some("Error".into()),
             lines: Some(5),
         });
-        let t = text(&server(game.port).read_rpt(p).await.unwrap());
+        let t = text(&server(game.port).read_rpt(p, CancellationToken::new()).await.unwrap());
         assert!(t.contains("exec=\"e42\"\npattern=Some(\"Error\")\nlines=Some(5)"), "{t}");
         game.stop().await;
     }
@@ -570,7 +612,10 @@ mod tools {
     #[tokio::test]
     async fn read_rpt_tool_shows_file_notes_and_lines() {
         let game = MockGame::start(0, None, answer("")).await;
-        let r = server(game.port).read_rpt(rpt_params(Some("Error"), None)).await.unwrap();
+        let r = server(game.port)
+            .read_rpt(rpt_params(Some("Error"), None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_ne!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.starts_with(&format!("rpt: {RPT_FILE}\nnote: note one\n\n")), "{t}");
@@ -582,7 +627,12 @@ mod tools {
     #[tokio::test]
     async fn read_rpt_tool_says_when_truncated() {
         let game = MockGame::start(0, None, answer("")).await;
-        let t = text(&server(game.port).read_rpt(rpt_params(None, Some(1))).await.unwrap());
+        let t = text(
+            &server(game.port)
+                .read_rpt(rpt_params(None, Some(1)), CancellationToken::new())
+                .await
+                .unwrap(),
+        );
         assert!(t.contains("truncated"), "{t}");
         game.stop().await;
     }
@@ -590,7 +640,10 @@ mod tools {
     #[tokio::test]
     async fn read_rpt_tool_failure_is_a_tool_error_with_the_message() {
         let game = MockGame::start(0, None, answer("")).await;
-        let r = server(game.port).read_rpt(rpt_params(Some("missing"), None)).await.unwrap();
+        let r = server(game.port)
+            .read_rpt(rpt_params(Some("missing"), None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains(NO_RPT) && t.contains("\"local\""), "{t}");
@@ -601,15 +654,21 @@ mod tools {
     async fn list_instances_and_info() {
         let game = MockGame::start(0, None, answer("")).await;
         let s = server(game.port);
-        let list = text(&s.list_instances().await.unwrap());
+        let list = text(&s.list_instances(CancellationToken::new()).await.unwrap());
         assert!(
             list.contains("\"local\"")
                 && list.contains("\"connected\": true")
                 && list.contains("VR"),
             "{list}"
         );
-        let info =
-            text(&s.get_game_info(Parameters(InstanceParams { instance: None })).await.unwrap());
+        let info = text(
+            &s.get_game_info(
+                Parameters(InstanceParams { instance: None }),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap(),
+        );
         assert!(info.contains("\"world\": \"VR\""), "{info}");
         assert!(info.contains("\"game\": \"Arma 3 2.22.154089 (Stable, Windows x64)\""), "{info}");
         assert!(info.contains(&format!("\"mod_version\": \"{PRODUCT_VERSION}\"")), "{info}");
@@ -634,34 +693,41 @@ mod tools {
         );
         const PROBLEM: &str = "token is an unexpanded variable ${GLMCP_TOKEN}";
 
-        let r = s.execute_sqf(params("1", Some("server"))).await.unwrap();
+        let r = s.execute_sqf(params("1", Some("server")), CancellationToken::new()).await.unwrap();
         assert_eq!(r.is_error, Some(true));
         let t = text(&r);
         assert!(t.contains("\"server\"") && t.contains(PROBLEM), "{t}");
 
         let r = s
-            .get_game_info(Parameters(InstanceParams { instance: Some("server".into()) }))
+            .get_game_info(
+                Parameters(InstanceParams { instance: Some("server".into()) }),
+                CancellationToken::new(),
+            )
             .await
             .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains(PROBLEM), "{}", text(&r));
 
         let r = s
-            .read_rpt(Parameters(ReadRptParams {
-                instance: Some("server".into()),
-                exec: None,
-                pattern: None,
-                lines: None,
-            }))
+            .read_rpt(
+                Parameters(ReadRptParams {
+                    instance: Some("server".into()),
+                    exec: None,
+                    pattern: None,
+                    lines: None,
+                }),
+                CancellationToken::new(),
+            )
             .await
             .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert!(text(&r).contains(PROBLEM), "{}", text(&r));
 
-        let list = text(&s.list_instances().await.unwrap());
+        let list = text(&s.list_instances(CancellationToken::new()).await.unwrap());
         assert!(list.contains(PROBLEM) && list.contains("\"connected\": true"), "{list}");
 
-        let r = s.execute_sqf(params("21*2", Some("local"))).await.unwrap();
+        let r =
+            s.execute_sqf(params("21*2", Some("local")), CancellationToken::new()).await.unwrap();
         assert_ne!(r.is_error, Some(true));
         assert!(text(&r).contains("42"), "{}", text(&r));
         game.stop().await;
@@ -675,7 +741,10 @@ mod tools {
     #[tokio::test]
     async fn execute_sqf_tool_shows_a_lingering_throw_after_the_result() {
         let game = MockGame::start_with_lingering_throw(answer("2"), "\"LT ñ\"").await;
-        let r = server(game.port).execute_sqf(params("1+1", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1+1", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_ne!(r.is_error, Some(true));
         assert_eq!(
             text(&r)
@@ -699,7 +768,10 @@ exec:"
     async fn execute_sqf_tool_shows_a_lingering_throw_on_a_failure() {
         let handler: Handler = Arc::new(|_| (false, "Script error, the code stopped".to_string()));
         let game = MockGame::start_with_lingering_throw(handler, "\"LT ñ\"").await;
-        let r = server(game.port).execute_sqf(params("1", None)).await.unwrap();
+        let r = server(game.port)
+            .execute_sqf(params("1", None), CancellationToken::new())
+            .await
+            .unwrap();
         assert_eq!(r.is_error, Some(true));
         assert_eq!(
             text(&r)
@@ -724,7 +796,10 @@ exec:"
         let game = MockGame::start_with_lingering_throw(answer(""), "\"LT ñ\"").await;
         let info = text(
             &server(game.port)
-                .get_game_info(Parameters(InstanceParams { instance: None }))
+                .get_game_info(
+                    Parameters(InstanceParams { instance: None }),
+                    CancellationToken::new(),
+                )
                 .await
                 .unwrap(),
         );

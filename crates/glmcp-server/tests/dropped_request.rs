@@ -11,6 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpSocket;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 /// Big enough to fill the socket buffers on both sides. On Windows a send takes a whole line or
 /// nothing, so a line is not cut here in practice; the cut itself is tested on an in-memory pipe
@@ -114,7 +115,7 @@ fn client(port: u16) -> Arc<GameClient> {
 fn exec(c: &Arc<GameClient>, code: String) -> JoinHandle<Result<String, ClientError>> {
     let c = c.clone();
     tokio::spawn(async move {
-        let r = c.exec(code, ExecMode::Spawn, 10000).await?;
+        let r = c.exec(code, ExecMode::Spawn, 10000, &CancellationToken::new()).await?;
         Ok(r.result.unwrap_or_default())
     })
 }

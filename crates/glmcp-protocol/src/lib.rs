@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// Bumped on any incompatible change to the messages below. The `hello` request and its refusal
 /// keep their shape across every Protocol version (ADR-0008).
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// The Product version this crate was built with: the Mod's and the MCP server's are the same
 /// within one Release (ADR-0006).
@@ -140,16 +140,23 @@ pub enum Request {
         pattern: Option<String>,
         lines: Option<u32>,
     },
+    /// Cancels the Exec sent as request `id` (its caller gave up, e.g. Esc in Claude Code). Gets
+    /// no reply: a pending Exec becomes a Cancelled Exec, which never replies, and any other id
+    /// (already finished, never seen, not an Exec) is ignored.
+    Cancel {
+        id: u64,
+    },
 }
 
 impl Request {
-    /// The id the reply echoes; `None` for `hello`.
+    /// The id the reply echoes (for `cancel`, the Exec it cancels); `None` for `hello`.
     pub fn id(&self) -> Option<u64> {
         match self {
             Request::Hello { .. } => None,
-            Request::Exec { id, .. } | Request::Info { id } | Request::ReadRpt { id, .. } => {
-                Some(*id)
-            }
+            Request::Exec { id, .. }
+            | Request::Info { id }
+            | Request::ReadRpt { id, .. }
+            | Request::Cancel { id } => Some(*id),
         }
     }
 }
@@ -449,8 +456,20 @@ mod tests {
     }
 
     #[test]
-    fn protocol_version_is_3() {
-        assert_eq!(PROTOCOL_VERSION, 3);
+    fn protocol_version_is_4() {
+        assert_eq!(PROTOCOL_VERSION, 4);
+    }
+
+    #[test]
+    fn cancel_request_wire_format() {
+        let cancel = Request::Cancel { id: 42 };
+        assert_eq!(
+            encode_line(&cancel),
+            "{\"op\":\"cancel\",\"id\":42}
+"
+        );
+        assert_eq!(cancel.id(), Some(42));
+        assert_eq!(decode_line::<Request>("{\"op\":\"cancel\",\"id\":42}").unwrap(), cancel);
     }
 
     /// ADR-0008: the handshake keeps its shape, so either side of a Protocol version change

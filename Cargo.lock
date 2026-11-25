@@ -451,6 +451,7 @@ dependencies = [
  "socket2",
  "tempfile",
  "tokio",
+ "tokio-util",
  "winresource",
 ]
 
