@@ -520,7 +520,8 @@ impl GameClient {
         result.map_err(ClientError::from)
     }
 
-    /// The tail of the Instance's RPT; the filters stack `exec` → `pattern` → `lines`.
+    /// Lines of the Instance's RPT, searched backward from its end; the filters stack
+    /// `exec` → `pattern` → `lines`.
     /// `Remote` carries the Extension's reason when it cannot read it (e.g. no RPT found).
     pub async fn read_rpt(
         &self,

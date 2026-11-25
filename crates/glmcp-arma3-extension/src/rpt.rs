@@ -100,20 +100,20 @@ pub fn read_rpt(facts: &ProcessFacts, filters: &Filters, scan: &Scan) -> Result<
     let folder = rpt_folder(facts)?;
     let path = find_rpt(&folder, facts)?;
     let mut selection = Selection::new(filters);
-    let end = scan_rpt(&path, &mut selection, scan)
+    let scan_end = scan_rpt(&path, &mut selection, scan)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let no_logs = runs_with_no_logs(&facts.command_line);
     let mut notes: Vec<String> = no_logs.then(|| NO_LOGS.to_string()).into_iter().collect();
     if let Some(exec) = filters.exec.as_deref() {
         if !selection.begin_found {
-            return Err(exec_not_found(exec, &end, scan, no_logs));
+            return Err(exec_not_found(exec, &scan_end, scan, no_logs));
         }
         if !selection.end_seen {
             notes.push(NO_END_MARKER.to_string());
         }
     }
-    if let End::Stopped { searched } = end {
+    if let ScanEnd::Stopped { searched } = scan_end {
         notes.push(stopped_note(searched, scan));
     }
     let lines: Vec<&str> = selection.kept.iter().rev().map(String::as_str).collect();
@@ -203,7 +203,8 @@ impl Selection {
     /// Takes the next older line. `true` when no older line can change the result.
     ///
     /// With `exec`, the slice runs from the last `begin` marker to the first `end` marker after
-    /// it: going backward, every `end` marker seen before `begin` restarts the slice.
+    /// it: going backward, every `end` marker seen before `begin` restarts the slice. Only
+    /// `begin` completes it, so the scan goes on even once `lines` lines are kept.
     fn push(&mut self, line: String) -> bool {
         let Some((begin, end)) = &self.markers else {
             self.take(line);
@@ -240,23 +241,28 @@ impl Selection {
 }
 
 /// The message when the `exec` filter's `begin` marker was not found.
-fn exec_not_found(exec: &str, end: &End, scan: &Scan, no_logs: bool) -> String {
+fn exec_not_found(exec: &str, scan_end: &ScanEnd, scan: &Scan, no_logs: bool) -> String {
     if no_logs {
         format!(
             "Exec {exec} not found: this Instance runs with -noLogs, so Exec markers are not \
              written to the RPT"
         )
-    } else if let End::Stopped { searched } = end {
-        let (mb, s) = (searched / MB, scan.deadline.as_secs());
+    } else if let ScanEnd::Stopped { searched } = scan_end {
+        let (mb, s) = how_far(*searched, scan);
         format!("Exec {exec} not found in the last {mb} MB of the RPT (search stopped after {s} s)")
     } else {
         format!("Exec {exec} not found in this RPT")
     }
 }
 
+/// How far back a search stopped by the deadline got, in whole MB, and the deadline in s.
+fn how_far(searched: u64, scan: &Scan) -> (u64, u64) {
+    (searched / MB, scan.deadline.as_secs())
+}
+
 /// The note when the deadline stopped a search before its filters were satisfied.
 fn stopped_note(searched: u64, scan: &Scan) -> String {
-    let (mb, s) = (searched / MB, scan.deadline.as_secs());
+    let (mb, s) = how_far(searched, scan);
     format!(
         "searched only the last {mb} MB of the RPT (stopped after {s} s); earlier lines were not \
          read"
@@ -355,34 +361,34 @@ fn find_rpt(folder: &Path, facts: &ProcessFacts) -> Result<PathBuf, String> {
 
 const MB: u64 = 1024 * 1024;
 
-/// How the RPT is scanned: backward from its end, in chunks, until the filters are satisfied,
+/// How the RPT is scanned: backward from its end, in blocks, until the filters are satisfied,
 /// the start of the file, or the deadline. A Dedicated server's RPT can reach hundreds of MB.
 #[derive(Debug, Clone, Copy)]
 pub struct Scan {
     /// Bytes read per step.
-    pub chunk: u64,
+    pub block: u64,
     /// After this long the scan returns what it found, saying how far back it got. Below the
     /// MCP server's 15 s `READ_RPT_TIMEOUT`, so a reply always arrives.
     pub deadline: Duration,
-    /// Runs after each chunk, so a test can append to the RPT mid-scan.
+    /// Runs after each block, so a test can append to the RPT mid-scan.
     #[cfg(test)]
-    pub after_chunk: Option<fn(&Path)>,
+    pub after_block: Option<fn(&Path)>,
 }
 
 impl Default for Scan {
     fn default() -> Self {
         Self {
-            chunk: MB,
+            block: MB,
             deadline: Duration::from_secs(10),
             #[cfg(test)]
-            after_chunk: None,
+            after_block: None,
         }
     }
 }
 
 /// Why a scan stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum End {
+enum ScanEnd {
     /// The filters were satisfied: no older line could change the result.
     Satisfied,
     /// The start of the file was reached.
@@ -395,7 +401,7 @@ enum End {
 /// `\r` before it dropped (as `str::lines`). Only the bytes present when the scan starts are
 /// read: lines the game appends meanwhile are ignored. A `\n` byte never occurs inside a
 /// multi-byte character, so splitting bytes before decoding never cuts one.
-fn scan_rpt(path: &Path, selection: &mut Selection, scan: &Scan) -> std::io::Result<End> {
+fn scan_rpt(path: &Path, selection: &mut Selection, scan: &Scan) -> std::io::Result<ScanEnd> {
     let started = Instant::now();
     let mut file = open_shared(path)?;
     let len = file.metadata()?.len();
@@ -404,14 +410,14 @@ fn scan_rpt(path: &Path, selection: &mut Selection, scan: &Scan) -> std::io::Res
     let mut carry: Vec<u8> = Vec::new();
     let mut at_end = true;
     while pos > 0 {
-        let from = pos.saturating_sub(scan.chunk.max(1));
+        let from = pos.saturating_sub(scan.block.max(1));
         let mut data = vec![0; (pos - from) as usize];
         file.seek(SeekFrom::Start(from))?;
         file.read_exact(&mut data)?;
         data.append(&mut carry);
         pos = from;
         let mut segments: Vec<&[u8]> = data.split(|&b| b == b'\n').collect();
-        // Before the first `\n`, the line may start in an older chunk.
+        // Before the first `\n`, the line may start in an older block.
         let first = if pos > 0 { Some(segments.remove(0)) } else { None };
         let count = segments.len();
         for (i, segment) in segments.into_iter().enumerate().rev() {
@@ -422,24 +428,24 @@ fn scan_rpt(path: &Path, selection: &mut Selection, scan: &Scan) -> std::io::Res
             }
             let line = if last { segment } else { segment.strip_suffix(b"\r").unwrap_or(segment) };
             if selection.push(String::from_utf8_lossy(line).into_owned()) {
-                return Ok(End::Satisfied);
+                return Ok(ScanEnd::Satisfied);
             }
         }
         if count > 0 {
             at_end = false;
         }
         #[cfg(test)]
-        if let Some(after_chunk) = scan.after_chunk {
-            after_chunk(path);
+        if let Some(after_block) = scan.after_block {
+            after_block(path);
         }
         if let Some(first) = first {
             carry = first.to_vec();
             if started.elapsed() >= scan.deadline {
-                return Ok(End::Stopped { searched: len - pos });
+                return Ok(ScanEnd::Stopped { searched: len - pos });
             }
         }
     }
-    Ok(End::WholeFile)
+    Ok(ScanEnd::WholeFile)
 }
 
 /// Opens the RPT for reading while the game keeps writing it: full read/write/delete sharing.
