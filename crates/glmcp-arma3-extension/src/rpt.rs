@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDateTime, Timelike};
 
@@ -93,17 +94,29 @@ pub struct Filters {
     pub lines: Option<u32>,
 }
 
-/// Finds this process's RPT and returns its selected tail. `Err` is the message for the
-/// MCP server.
-pub fn read_rpt(facts: &ProcessFacts, filters: &Filters) -> Result<RptRead, String> {
+/// Finds this process's RPT and returns the lines `filters` select, scanning it as `scan`
+/// says. `Err` is the message for the MCP server.
+pub fn read_rpt(facts: &ProcessFacts, filters: &Filters, scan: &Scan) -> Result<RptRead, String> {
     let folder = rpt_folder(facts)?;
     let path = find_rpt(&folder, facts)?;
-    let tail = read_tail(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut selection = Selection::new(filters);
+    let end = scan_rpt(&path, &mut selection, scan)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let no_logs = runs_with_no_logs(&facts.command_line);
     let mut notes: Vec<String> = no_logs.then(|| NO_LOGS.to_string()).into_iter().collect();
-    let (lines, exec_notes) = select(&tail, filters, no_logs)?;
-    notes.extend(exec_notes);
+    if let Some(exec) = filters.exec.as_deref() {
+        if !selection.begin_found {
+            return Err(exec_not_found(exec, &end, scan, no_logs));
+        }
+        if !selection.end_seen {
+            notes.push(NO_END_MARKER.to_string());
+        }
+    }
+    if let End::Stopped { searched } = end {
+        notes.push(stopped_note(searched, scan));
+    }
+    let lines: Vec<&str> = selection.kept.iter().rev().map(String::as_str).collect();
     let (text, truncated) = cap(&lines, RESPONSE_CAP);
     Ok(RptRead { file, text, truncated, notes })
 }
@@ -151,51 +164,103 @@ pub const NO_END_MARKER: &str = "no end marker: the Exec stopped on a Script err
 const NO_LOGS: &str = "this Instance runs with -noLogs; Script errors, diag_log output and \
     Exec markers are not written to the RPT";
 
-/// Applies the filters in order: `exec`, `pattern`, then `lines`. Returns the lines and any
-/// notes; `Err` when the Exec is not in the tail (under `-noLogs` it never is).
-fn select<'a>(
-    tail: &'a Tail,
-    filters: &Filters,
-    no_logs: bool,
-) -> Result<(Vec<&'a str>, Vec<String>), String> {
-    let mut lines: Vec<&str> = tail.lines.iter().map(String::as_str).collect();
-    let mut notes = Vec::new();
-    if let Some(exec) = filters.exec.as_deref() {
-        let (from, to) = exec_slice(&lines, exec).ok_or_else(|| {
-            if no_logs {
-                format!(
-                    "Exec {exec} not found: this Instance runs with -noLogs, so Exec markers \
-                     are not written to the RPT"
-                )
-            } else if tail.whole_file {
-                format!("Exec {exec} not found in this RPT")
-            } else {
-                let mb = SCAN_WINDOW / (1024 * 1024);
-                format!("Exec {exec} not found in the last {mb} MB of the RPT")
-            }
-        })?;
-        if to.is_none() {
-            notes.push(NO_END_MARKER.to_string());
-        }
-        lines.truncate(to.map_or(lines.len(), |to| to + 1));
-        lines.drain(..from);
-    }
-    if let Some(pattern) = filters.pattern.as_deref().map(str::to_lowercase) {
-        lines.retain(|l| l.to_lowercase().contains(&pattern));
-    }
-    let keep = filters.lines.unwrap_or(DEFAULT_LINES).min(MAX_LINES) as usize;
-    Ok((lines.split_off(lines.len().saturating_sub(keep)), notes))
+/// Takes the RPT's lines newest first and keeps what the filters select, in the order `exec`,
+/// `pattern`, then `lines`. Memory stays bounded: it never holds more than `lines` lines, and
+/// stops taking lines once they fill a response.
+struct Selection {
+    /// The `begin` and `end` markers of the `exec` filter.
+    markers: Option<(String, String)>,
+    /// The `pattern` filter, lowercased.
+    pattern: Option<String>,
+    /// The `lines` filter, clamped.
+    keep: usize,
+    /// The selected lines, newest first.
+    kept: Vec<String>,
+    /// Size of `kept` joined with `\n`.
+    kept_bytes: usize,
+    /// An `end` marker was seen after the `begin` marker (newer than it).
+    end_seen: bool,
+    /// The `begin` marker was reached: the Exec's slice is complete.
+    begin_found: bool,
 }
 
-/// The indexes of the last `[GLMCP] exec <id> begin` marker and of the first matching `end`
-/// marker after it, if any. `None` when there is no begin marker. The marker text must match
-/// what `addons/main/functions/fn_exec.sqf` writes with `diag_log`.
-fn exec_slice(lines: &[&str], exec: &str) -> Option<(usize, Option<usize>)> {
-    let begin = format!("[GLMCP] exec {exec} begin");
-    let end = format!("[GLMCP] exec {exec} end");
-    let from = lines.iter().rposition(|l| l.contains(&begin))?;
-    let to = lines[from..].iter().position(|l| l.contains(&end)).map(|i| from + i);
-    Some((from, to))
+impl Selection {
+    fn new(filters: &Filters) -> Self {
+        Self {
+            markers: filters.exec.as_deref().map(|exec| {
+                // The marker text must match what `addons/main/functions/fn_exec.sqf` writes.
+                (format!("[GLMCP] exec {exec} begin"), format!("[GLMCP] exec {exec} end"))
+            }),
+            pattern: filters.pattern.as_deref().map(str::to_lowercase),
+            keep: filters.lines.unwrap_or(DEFAULT_LINES).min(MAX_LINES) as usize,
+            kept: Vec::new(),
+            kept_bytes: 0,
+            end_seen: false,
+            begin_found: false,
+        }
+    }
+
+    /// Takes the next older line. `true` when no older line can change the result.
+    ///
+    /// With `exec`, the slice runs from the last `begin` marker to the first `end` marker after
+    /// it: going backward, every `end` marker seen before `begin` restarts the slice.
+    fn push(&mut self, line: String) -> bool {
+        let Some((begin, end)) = &self.markers else {
+            self.take(line);
+            return self.full();
+        };
+        if line.contains(begin.as_str()) {
+            self.begin_found = true;
+            self.take(line);
+            return true;
+        }
+        if line.contains(end.as_str()) {
+            self.end_seen = true;
+            self.kept.clear();
+            self.kept_bytes = 0;
+        }
+        self.take(line);
+        false
+    }
+
+    /// Keeps `line` if it matches `pattern` and older lines can still be returned.
+    fn take(&mut self, line: String) {
+        let matches = |p: &String| line.to_lowercase().contains(p.as_str());
+        if self.full() || !self.pattern.as_ref().is_none_or(matches) {
+            return;
+        }
+        self.kept_bytes += line.len() + usize::from(!self.kept.is_empty());
+        self.kept.push(line);
+    }
+
+    /// `lines` lines are kept, or more than a response holds: `cap` would drop any older one.
+    fn full(&self) -> bool {
+        self.kept.len() >= self.keep || self.kept_bytes > RESPONSE_CAP
+    }
+}
+
+/// The message when the `exec` filter's `begin` marker was not found.
+fn exec_not_found(exec: &str, end: &End, scan: &Scan, no_logs: bool) -> String {
+    if no_logs {
+        format!(
+            "Exec {exec} not found: this Instance runs with -noLogs, so Exec markers are not \
+             written to the RPT"
+        )
+    } else if let End::Stopped { searched } = end {
+        let (mb, s) = (searched / MB, scan.deadline.as_secs());
+        format!("Exec {exec} not found in the last {mb} MB of the RPT (search stopped after {s} s)")
+    } else {
+        format!("Exec {exec} not found in this RPT")
+    }
+}
+
+/// The note when the deadline stopped a search before its filters were satisfied.
+fn stopped_note(searched: u64, scan: &Scan) -> String {
+    let (mb, s) = (searched / MB, scan.deadline.as_secs());
+    format!(
+        "searched only the last {mb} MB of the RPT (stopped after {s} s); earlier lines were not \
+         read"
+    )
 }
 
 /// The folder holding the RPT: `rpt_dir` if set, else `-profiles=` from the command line
@@ -288,37 +353,93 @@ fn find_rpt(folder: &Path, facts: &ProcessFacts) -> Result<PathBuf, String> {
         .ok_or_else(not_found)
 }
 
-/// How much of the end of an RPT is read at most: a Dedicated server's RPT can reach hundreds
-/// of MB.
-pub const SCAN_WINDOW: u64 = 8 * 1024 * 1024;
+const MB: u64 = 1024 * 1024;
 
-/// The decoded lines at the end of an RPT.
-struct Tail {
-    lines: Vec<String>,
-    /// The window held the whole file. When false, earlier lines exist but were not read
-    /// (an Exec not found may lie before the window).
-    whole_file: bool,
+/// How the RPT is scanned: backward from its end, in chunks, until the filters are satisfied,
+/// the start of the file, or the deadline. A Dedicated server's RPT can reach hundreds of MB.
+#[derive(Debug, Clone, Copy)]
+pub struct Scan {
+    /// Bytes read per step.
+    pub chunk: u64,
+    /// After this long the scan returns what it found, saying how far back it got. Below the
+    /// MCP server's 15 s `READ_RPT_TIMEOUT`, so a reply always arrives.
+    pub deadline: Duration,
+    /// Runs after each chunk, so a test can append to the RPT mid-scan.
+    #[cfg(test)]
+    pub after_chunk: Option<fn(&Path)>,
 }
 
-/// Reads the last `SCAN_WINDOW` bytes as lossy UTF-8 lines, CRLF or LF. A first line cut by
-/// the window start is dropped.
-fn read_tail(path: &Path) -> std::io::Result<Tail> {
+impl Default for Scan {
+    fn default() -> Self {
+        Self {
+            chunk: MB,
+            deadline: Duration::from_secs(10),
+            #[cfg(test)]
+            after_chunk: None,
+        }
+    }
+}
+
+/// Why a scan stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// The filters were satisfied: no older line could change the result.
+    Satisfied,
+    /// The start of the file was reached.
+    WholeFile,
+    /// The deadline passed after `searched` bytes from the end.
+    Stopped { searched: u64 },
+}
+
+/// Feeds the RPT's lines to `selection`, newest first, as lossy UTF-8 split on `\n` with a
+/// `\r` before it dropped (as `str::lines`). Only the bytes present when the scan starts are
+/// read: lines the game appends meanwhile are ignored. A `\n` byte never occurs inside a
+/// multi-byte character, so splitting bytes before decoding never cuts one.
+fn scan_rpt(path: &Path, selection: &mut Selection, scan: &Scan) -> std::io::Result<End> {
+    let started = Instant::now();
     let mut file = open_shared(path)?;
     let len = file.metadata()?.len();
-    // Mid-file, read one byte before the window too: dropping everything up to the first `\n`
-    // then drops only that byte when the window starts a line, or the cut line otherwise.
-    let start = len.saturating_sub(SCAN_WINDOW + 1);
-    let whole_file = start == 0;
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::with_capacity((len - start) as usize);
-    file.take(len - start).read_to_end(&mut bytes)?;
-    if !whole_file {
-        let cut = bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1);
-        bytes.drain(..cut);
+    let mut pos = len;
+    // The bytes of a line whose start lies before `pos`, without its `\n`.
+    let mut carry: Vec<u8> = Vec::new();
+    let mut at_end = true;
+    while pos > 0 {
+        let from = pos.saturating_sub(scan.chunk.max(1));
+        let mut data = vec![0; (pos - from) as usize];
+        file.seek(SeekFrom::Start(from))?;
+        file.read_exact(&mut data)?;
+        data.append(&mut carry);
+        pos = from;
+        let mut segments: Vec<&[u8]> = data.split(|&b| b == b'\n').collect();
+        // Before the first `\n`, the line may start in an older chunk.
+        let first = if pos > 0 { Some(segments.remove(0)) } else { None };
+        let count = segments.len();
+        for (i, segment) in segments.into_iter().enumerate().rev() {
+            let last = i + 1 == count && at_end;
+            // After the file's last `\n`: a line only when not empty, and no `\n` ends it.
+            if last && segment.is_empty() {
+                continue;
+            }
+            let line = if last { segment } else { segment.strip_suffix(b"\r").unwrap_or(segment) };
+            if selection.push(String::from_utf8_lossy(line).into_owned()) {
+                return Ok(End::Satisfied);
+            }
+        }
+        if count > 0 {
+            at_end = false;
+        }
+        #[cfg(test)]
+        if let Some(after_chunk) = scan.after_chunk {
+            after_chunk(path);
+        }
+        if let Some(first) = first {
+            carry = first.to_vec();
+            if started.elapsed() >= scan.deadline {
+                return Ok(End::Stopped { searched: len - pos });
+            }
+        }
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let lines = text.lines().map(String::from).collect();
-    Ok(Tail { lines, whole_file })
+    Ok(End::WholeFile)
 }
 
 /// Opens the RPT for reading while the game keeps writing it: full read/write/delete sharing.
