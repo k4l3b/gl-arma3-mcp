@@ -67,7 +67,7 @@ _Avoid_: command, job, request (alone)
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
 
 **Cancelled Exec**:
-An Exec the bridge stops before it finishes, because its timeout passed or its Session closed. Its script is stopped in the game and it never sends a result.
+An Exec the bridge stops before it finishes, because its timeout passed, its Session closed, or its caller cancelled it (e.g. Esc in Claude Code). Its script is stopped in the game and it never sends a result.
 _Avoid_: killed, aborted (aborted means code that a Script error stopped)
 
 **Script error**:
