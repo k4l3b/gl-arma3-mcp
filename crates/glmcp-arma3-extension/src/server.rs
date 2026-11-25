@@ -10,7 +10,7 @@ use glmcp_protocol::{
     decode_line, encode_line,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
@@ -147,6 +147,8 @@ where
             }
         }
     });
+    // Dropped when the read loop ends: this Session's pending Execs become Cancelled Execs.
+    let (closed_tx, closed_rx) = watch::channel(());
 
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
@@ -155,12 +157,13 @@ where
         match decode_line::<Request>(&line) {
             Ok(Request::Exec { id, code, mode, timeout_ms }) => {
                 let (shared, link, tx) = (shared.clone(), link.clone(), tx.clone());
-                let session = session.clone();
+                let (session, closed) = (session.clone(), closed_rx.clone());
                 tokio::spawn(async move {
-                    let resp =
-                        execute(&shared, link.as_ref(), &session, id, &code, mode, timeout_ms)
-                            .await;
-                    let _ = tx.send(resp);
+                    let exec = Exec { id, code: &code, mode, timeout_ms };
+                    let resp = execute(&shared, link.as_ref(), &session, closed, exec).await;
+                    if let Some(resp) = resp {
+                        let _ = tx.send(resp);
+                    }
                 });
             }
             Ok(Request::Info { id }) => {
@@ -181,20 +184,32 @@ where
             }
         }
     }
+    // Tell the Execs first: each holds a `tx` clone, so the writer only ends once they do.
+    drop(closed_tx);
     drop(tx);
     let _ = writer_task.await;
     shared.log.event(|| format!("session {session} closed"));
 }
 
+/// One `exec` request as the client sent it.
+struct Exec<'a> {
+    id: u64,
+    code: &'a str,
+    mode: ExecMode,
+    timeout_ms: u64,
+}
+
+/// Runs one Exec until its result, its timeout, or its Session closing (`closed` sees its
+/// sender dropped). Returns the reply, or `None` when the Session closed: the Exec is then a
+/// Cancelled Exec, and nobody is left to reply to.
 async fn execute(
     shared: &Shared,
     link: &dyn GameLink,
     session: &str,
-    id: u64,
-    code: &str,
-    mode: ExecMode,
-    timeout_ms: u64,
-) -> Response {
+    mut closed: watch::Receiver<()>,
+    exec: Exec<'_>,
+) -> Option<Response> {
+    let Exec { id, code, mode, timeout_ms } = exec;
     let started = Instant::now();
     let mode = mode.as_str();
     shared.log.event(|| format!("session {session} exec {id} {mode} timeout={timeout_ms}ms"));
@@ -242,13 +257,13 @@ async fn execute(
         };
 
     let Some(info) = shared.info() else {
-        return finish(None, Err("game not ready".into()), false);
+        return Some(finish(None, Err("game not ready".into()), false));
     };
     if !may_execute(info.is_multiplayer, info.is_server) {
-        return finish(None, Err(REMOTE_CLIENT_DISABLED.into()), false);
+        return Some(finish(None, Err(REMOTE_CLIENT_DISABLED.into()), false));
     }
 
-    let (exec_id, rx) = shared.pending.register();
+    let (exec_id, mut rx) = shared.pending.register();
     let chunks = split_escaped(code, CALLBACK_PAYLOAD_BUDGET);
     let total = chunks.len().to_string();
     for (index, chunk) in chunks.into_iter().enumerate() {
@@ -259,7 +274,27 @@ async fn execute(
     }
 
     let some_id = Some(exec_id.as_str());
-    match tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await {
+    let waited = tokio::select! {
+        // A result that is already in wins over a Session that closed at the same time.
+        biased;
+        waited = tokio::time::timeout(Duration::from_millis(timeout_ms), &mut rx) => waited,
+        _ = closed.changed() => {
+            if shared.pending.remove(&exec_id) {
+                link.send("cancel", vec![exec_id.clone()]);
+                let duration_ms = started.elapsed().as_millis();
+                shared.log.event(|| {
+                    format!(
+                        "session {session} exec {id} ({exec_id}) cancelled (session closed) \
+                         in {duration_ms} ms"
+                    )
+                });
+                return None;
+            }
+            // The result arrived meanwhile: it is already in `rx`.
+            Ok(rx.await)
+        }
+    };
+    Some(match waited {
         Ok(Ok(Outcome::Ok { result, script_errors })) => {
             finish(some_id, Ok((result, script_errors)), false)
         }
@@ -271,7 +306,7 @@ async fn execute(
             link.send("cancel", vec![exec_id.clone()]);
             finish(some_id, Err(format!("timeout after {timeout_ms} ms")), false)
         }
-    }
+    })
 }
 
 /// Reads the RPT on a blocking task: the file can be large and the disk slow.
@@ -694,6 +729,85 @@ mod tests {
         let exec_id = sent[0].1[0].clone();
         assert_eq!(returned_id, Some(exec_id.clone()));
         assert!(sent.iter().any(|(f, d)| f == "cancel" && d == &vec![exec_id.clone()]));
+    }
+
+    fn spawn_exec(id: u64, code: &str, timeout_ms: u64) -> Request {
+        Request::Exec { id, code: code.into(), mode: ExecMode::Spawn, timeout_ms }
+    }
+
+    /// The internal id of the `n`th Exec handed to the game, once it has been (or after 2 s).
+    async fn nth_exec_id(link: &FakeLink, n: usize) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let ids: Vec<String> = link
+                .sent
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(f, _)| f == "exec")
+                .map(|(_, d)| d[0].clone())
+                .collect();
+            if let Some(id) = ids.get(n) {
+                return id.clone();
+            }
+            assert!(Instant::now() < deadline, "exec #{n} never reached the game");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Whether `cancel` for `exec_id` reaches the game within `within`.
+    async fn cancel_sent(link: &FakeLink, exec_id: &str, within: Duration) -> bool {
+        let deadline = Instant::now() + within;
+        loop {
+            let sent =
+                link.sent.lock().unwrap().iter().any(|(f, d)| f == "cancel" && d[0] == exec_id);
+            if sent || Instant::now() > deadline {
+                return sent;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_session_cancels_only_its_own_execs() {
+        let (shared, link) = setup(None, Some(info(false, true)), None);
+        let mut a = connect(&shared, &link);
+        let mut b = connect(&shared, &link);
+        hello(&mut a, None).await;
+        hello(&mut b, None).await;
+        a.send(&spawn_exec(1, "sleep 30", 60_000)).await;
+        let a_id = nth_exec_id(&link, 0).await;
+        b.send(&spawn_exec(1, "sleep 30", 60_000)).await;
+        let b_id = nth_exec_id(&link, 1).await;
+
+        drop(a);
+        assert!(cancel_sent(&link, &a_id, Duration::from_secs(1)).await, "A's Exec not cancelled");
+        assert!(!cancel_sent(&link, &b_id, Duration::from_millis(100)).await, "B's Exec cancelled");
+
+        // B's Exec is still pending and still gets its result.
+        shared.pending.push_chunk(&b_id, true, 0, 1, "done".into()).unwrap();
+        match b.recv().await.unwrap() {
+            Response::Exec { id, exec_id, ok, result, .. } => {
+                assert_eq!((id, exec_id, ok, result), (1, Some(b_id), true, Some("done".into())));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // A late result for A's Exec is refused, as after a timeout.
+        assert!(shared.pending.push_chunk(&a_id, true, 0, 1, "late".into()).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_exec_is_logged_before_the_session_closes() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&spawn_exec(4, "sleep 30", 60_000)).await;
+        nth_exec_id(&link, 0).await;
+        drop(c);
+        let text = log_text_with(&dir, "session s0 closed").await;
+        let cancelled = text.find("session s0 exec 4 (e0) cancelled (session closed) in ");
+        let closed = text.find("session s0 closed");
+        assert!(cancelled.is_some() && cancelled < closed, "{text}");
     }
 
     #[tokio::test]

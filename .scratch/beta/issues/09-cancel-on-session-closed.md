@@ -34,11 +34,28 @@ A closed Session cancels nothing: if the MCP server goes away mid-`spawn`, the s
 
 ## Checks
 
-- [ ] Test in `server.rs` with the fake link: two Sessions each start a long Exec (60 s timeout); closing one sends `cancel` right away for its Exec only. The other Exec is not cancelled and still completes.
-- [ ] Test: the Extension log has the `cancelled (session closed)` line.
-- [ ] `.\check.ps1` passes.
-- [ ] Live Eden check (`docs/live-eden-checks.md`): a throwaway PowerShell TCP client sends `hello` and a `spawn` Exec of `sleep 20; GLMCP_t09 = true` with a 60 s timeout, then disconnects. After 25 s, through the `arma3` MCP tools: `isNil "GLMCP_t09"` is true, and the RPT has `begin` but no `end` for that Exec. Clean up with `GLMCP_t09 = nil`.
+- [x] Test in `server.rs` with the fake link: two Sessions each start a long Exec (60 s timeout); closing one sends `cancel` right away for its Exec only. The other Exec is not cancelled and still completes.
+- [x] Test: the Extension log has the `cancelled (session closed)` line.
+- [x] `.\check.ps1` passes.
+- [x] Live Eden check (`docs/live-eden-checks.md`): a throwaway PowerShell TCP client sends `hello` and a `spawn` Exec of `sleep 20; GLMCP_t09 = true` with a 60 s timeout, then disconnects. After 25 s, through the `arma3` MCP tools: `isNil "GLMCP_t09"` is true, and the RPT has `begin` but no `end` for that Exec. Clean up with `GLMCP_t09 = nil`.
 
 ## Notes
 
 - Grilled on 2026-11-25. Glossary: added **Cancelled Exec**. No ADR: easy to reverse, and it repeats what timeouts already do.
+
+## Comments
+
+### 2026-11-25: implemented
+
+On `improve/beta-09-cancel-on-session-closed`.
+
+- `handle_session` makes a `watch` channel per Session and drops its sender when the read loop ends. Each `execute` waits for its result, its timeout or that signal (`select!`, biased toward a result that is already in). When the signal comes first and the Exec is still in Pending, the Exec is removed, `cancel` goes to the game, the log gets `cancelled (session closed)`, and no reply is sent (`execute` returns `None`). `Pending` is unchanged: each Exec task already knows its Session.
+- Side fix: `session sN closed` used to be logged only after every Exec on that Session had timed out, because each Exec task held a `tx` clone and kept the writer alive. Now it is logged right away, after the cancelled lines.
+- Tests: `a_closed_session_cancels_only_its_own_execs`, `a_cancelled_exec_is_logged_before_the_session_closes`.
+- Docs: CHANGELOG (`### Fixed`), user guide `execute_sqf` row.
+
+Live Eden check (Arma 3 2.22.154089, Eden on VR, after a relaunch with the new build):
+- Baseline over the `arma3` tools: `sleep 2` in `spawn` returned in 2008 ms (`e0`), `GLMCP_t09` nil.
+- A throwaway Session sent `hello` and a `spawn` Exec of `sleep 20; GLMCP_t09 = true; diag_log "[t09] finished"` (60 s timeout), then disconnected after 1 s. Extension log: `session s1 exec 1 (e1) cancelled (session closed) in 1030 ms`, then `session s1 closed` at the same millisecond.
+- 25 s later (`e2`): `isNil "GLMCP_t09"` true, `keys GLMCP_handles` = `["e2"]`. RPT: `[GLMCP] exec e1 begin`, no `end`, no `[t09] finished`.
+- The `arma3` Session (`s0`) was unaffected throughout.

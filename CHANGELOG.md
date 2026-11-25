@@ -10,6 +10,10 @@ Each PR that changes something a user can see adds a line under `## Unreleased`.
 
 - The token can stay out of your Claude Code config: register with `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'` and keep the secret in the `GLMCP_TOKEN` environment variable. An unset variable, or an empty `token=`, now marks only that instance as misconfigured, and every call to it says why, instead of failing with "unauthorized" or stopping the MCP server.
 
+### Fixed
+
+- A `spawn` script no longer keeps running in the game after the MCP server disconnects (Claude Code closed, connection lost): the game stops it at once instead of when its timeout passes.
+
 ## 0.1.0-rc.3 - 2026-11-21
 
 ### Fixed
