@@ -4,6 +4,8 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+## 0.1.0-rc.4 - 2026-11-25
+
 ### Added
 
 - Pressing Esc in Claude Code while `execute_sqf` runs now stops the script in the game (a `spawn` script that sleeps or waits stops at once), instead of letting it run until it finishes or its timeout passes. Other requests to the same instance carry on.
