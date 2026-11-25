@@ -61,6 +61,7 @@ Every patch goes through a Release candidate too. `patch` runs from `main` when 
 ```
 glmcp-<version>.zip
 ├── README.md              (docs/user-guide.md, not the repo README)
+├── CHANGELOG.md           (the whole file, as rewritten for this version)
 ├── LICENSE
 ├── THIRD-PARTY-NOTICES.md
 ├── glmcp-arma3-server.exe
@@ -73,6 +74,7 @@ glmcp-<version>.zip
     ├── logo_ca.paa, logo_over_ca.paa, picture_ca.paa
     ├── LICENSE
     ├── THIRD-PARTY-NOTICES.md
+    ├── CHANGELOG.md
     └── README.md          (docs/user-guide.md, copied by build.ps1)
 ```
 
