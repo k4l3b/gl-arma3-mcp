@@ -1,6 +1,6 @@
 # Cancel one Exec while its Session stays open
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 25 (done)
 
@@ -44,7 +44,7 @@ When the user presses Esc in Claude Code during a long `spawn`, Claude Code send
 - [x] Test in `server.rs`: a `cancel` for an unknown id, for an Exec that already replied, and for an `info` id changes nothing. There is no reply, the Session stays open, and the `not pending` log line is written.
 - [x] MCP server test against the mock game: cancelling the token of an `execute_sqf` call sends `cancel { id }` with that Exec's id. A concurrent `info` on the same Session still gets its reply.
 - [x] `.\check.ps1` passes and `.\build.ps1` builds.
-- [ ] Live Eden check (`docs/live-eden-checks.md`), after a relaunch with the new build:
+- [x] Live Eden check (`docs/live-eden-checks.md`), after a relaunch with the new build:
   - A throwaway PowerShell TCP client sends `hello` (protocol 4) and a `spawn` Exec of `sleep 20; GLMCP_t30 = true; diag_log "[t30] finished"` (60 s timeout). After 1 s it sends `cancel` for that id and keeps the Session open. The Extension log has `cancelled (by caller)`. After 25 s, through the `arma3` tools: `isNil "GLMCP_t30"` is true, and the RPT has `begin` but no `end` for that Exec and no `[t30] finished`. The client then sends `info` on the same Session and gets a reply.
   - **Needs the user:** during an `execute_sqf` `spawn` of `sleep 20; GLMCP_t30 = true` run by Claude, the user presses Esc. Same results: `cancelled (by caller)` in the Extension log, and `GLMCP_t30` nil after 25 s. The next `execute_sqf` works on the same Session.
   - Clean up with `GLMCP_t30 = nil`.
@@ -87,3 +87,20 @@ Commits `d8bc1e1` (implementation, started from `4b5b5e4`) and `a3adf9b` (review
   Left: the `list_instances` abort and the refusal-text fix, both small and needed.
 
 Pending: the live Eden check. It needs Arma relaunched with this build's Mod, and the live `arma3` MCP server rebuilt, because protocol 4 refuses the old one. The Esc step needs the user.
+
+### 2026-11-25: live Eden check passed
+
+Arma 3 2.22.154089, Eden on VR, relaunched with the `a3adf9b` build. The `arma3` MCP server was rebuilt with `.\live-mcp.ps1`, and its Session opened with protocol 4.
+
+- Throwaway Session (`s1`):
+  - It sent `hello` (protocol 4), a `spawn` Exec of `sleep 20; GLMCP_t30 = true; diag_log "[t30] finished"` (60 s timeout), then `cancel` 1 s later, then `info`.
+  - Extension log: `session s1 exec 1 (e1) cancelled (by caller) in 1005 ms`.
+  - The next reply was the `info`'s, with no reply for the Exec and none in the following 3 s.
+  - 25 s later (`e2`): `GLMCP_t30` nil, `keys GLMCP_handles` = `["e2"]`. RPT: `exec e1 begin`, no `end`, no `[t30] finished`.
+- Esc in Claude Code (Session `s0`):
+  - `execute_sqf` ran a `spawn` of `sleep 20; GLMCP_t30 = true; …` (60 s timeout), and the user pressed Esc.
+  - MCP server log: `exec 6 spawn timeout=60000ms cancelled`. Extension log: `session s0 exec 6 (e3) cancelled (by caller) in 12136 ms`, in the same millisecond.
+  - After the sleep would have ended (`e4`, on the same Session `s0`): `GLMCP_t30` nil, `keys GLMCP_handles` = `["e4"]`. RPT: `exec e3 begin`, no `end`, no `[t30]` line.
+- No cleanup needed: `GLMCP_t30` was never set.
+
+All `## Checks` passed.
