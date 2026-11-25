@@ -1,6 +1,6 @@
 # Cancel Execs when the Session closes
 
-Status: ready-for-agent
+Status: done
 
 A closed Session cancels nothing: if the MCP server goes away mid-`spawn`, the script keeps running in game until it finishes or times out.
 
@@ -47,7 +47,7 @@ A closed Session cancels nothing: if the MCP server goes away mid-`spawn`, the s
 
 ### 2026-11-25: implemented
 
-On `improve/beta-09-cancel-on-session-closed`.
+Commits `1d29295` (implementation, started from `5a89880`), `89a2831` (issue file line endings) and `fe368a1` (review fixes) on `improve/beta-09-cancel-on-session-closed`.
 
 - `handle_session` makes a `watch` channel per Session and drops its sender when the read loop ends. Each `execute` waits for its result, its timeout or that signal (`select!`, biased toward a result that is already in). When the signal comes first and the Exec is still in Pending, the Exec is removed, `cancel` goes to the game, the log gets `cancelled (session closed)`, and no reply is sent (`execute` returns `None`). `Pending` is unchanged: each Exec task already knows its Session.
 - Side fix: `session sN closed` used to be logged only after every Exec on that Session had timed out, because each Exec task held a `tx` clone and kept the writer alive. Now it is logged right away, after the cancelled lines.
@@ -59,3 +59,11 @@ Live Eden check (Arma 3 2.22.154089, Eden on VR, after a relaunch with the new b
 - A throwaway Session sent `hello` and a `spawn` Exec of `sleep 20; GLMCP_t09 = true; diag_log "[t09] finished"` (60 s timeout), then disconnected after 1 s. Extension log: `session s1 exec 1 (e1) cancelled (session closed) in 1030 ms`, then `session s1 closed` at the same millisecond.
 - 25 s later (`e2`): `isNil "GLMCP_t09"` true, `keys GLMCP_handles` = `["e2"]`. RPT: `[GLMCP] exec e1 begin`, no `end`, no `[t09] finished`.
 - The `arma3` Session (`s0`) was unaffected throughout.
+
+The live check ran on the `1d29295` build. The review fixes change this path only by refactoring it (the shared `cancel` helper), plus the early return below, which unit tests cover.
+
+`/code-review`:
+- Standards: no rule broken. Fixed: the cancel sequence repeated in the timeout and Session-closed paths is now one `cancel` helper (which also no longer sends `cancel` for an Exec that has already finished when its timeout fires); `Exec` → `ExecRequest` (it collided with `Request::Exec` and the glossary's Exec); `waited` → `outcome_or_timeout`; the three wait-until-deadline loops in the tests are one `poll_until`. Left: `ExecRequest` copies the fields of `Request::Exec`; passing the request itself would mean a pattern match inside `execute`.
+- Spec: no gaps. Fixed: an Exec read just before its Session closed could reach `execute` after the close, register and still send its code to the game, so a `call` Exec ran with no one waiting for it (not a regression). `execute` now checks the Session first and sends nothing (`an_exec_whose_session_already_closed_never_reaches_the_game`). Left: the immediate `session sN closed` log and the `ExecRequest` struct are small additions the spec didn't ask for; a client that closes only its write half loses its Execs, which matches Decision 3.
+
+All `## Checks` passed. No manual check pending.
