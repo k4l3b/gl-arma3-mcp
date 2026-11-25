@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::Parser;
 use glmcp_protocol::log::Log;
-use glmcp_server::instances::{InstanceSpec, parse_instance};
+use glmcp_server::instances::{InstanceSpec, TokenSetting, parse_instance};
 use glmcp_server::tools::ArmaServer;
 use rmcp::ServiceExt;
 
@@ -36,6 +36,9 @@ async fn main() -> anyhow::Result<()> {
     }
     for i in &args.instances {
         eprintln!("glmcp-arma3-server: instance {} -> {}", i.name, i.addr);
+        if let TokenSetting::Misconfigured(problem) = &i.token {
+            eprintln!("glmcp-arma3-server: instance {} misconfigured: {problem}", i.name);
+        }
     }
     let log = open_log(args.log_dir.as_deref());
     log.event(|| started_line(&args.instances));
@@ -72,13 +75,16 @@ fn open_log(dir: Option<&std::path::Path>) -> Log {
     }
 }
 
-/// Never includes a Token value, only whether one is set.
+/// Never includes a Token value, only whether one is set, or why the Instance is misconfigured.
 fn started_line(instances: &[InstanceSpec]) -> String {
     let list: Vec<_> = instances
         .iter()
-        .map(|i| {
-            let token = if i.token.is_some() { "yes" } else { "no" };
-            format!("{}={} token={token}", i.name, i.addr)
+        .map(|i| match &i.token {
+            TokenSetting::None => format!("{}={} token=no", i.name, i.addr),
+            TokenSetting::Set(_) => format!("{}={} token=yes", i.name, i.addr),
+            TokenSetting::Misconfigured(why) => {
+                format!("{}={} misconfigured: {why}", i.name, i.addr)
+            }
         })
         .collect();
     format!("mcp server {} started; instances: {}", env!("CARGO_PKG_VERSION"), list.join(", "))
@@ -117,5 +123,18 @@ mod tests {
             "started; instances: local=127.0.0.1:9500 token=no, server=127.0.0.1:9501 token=yes"
         ));
         assert!(!line.contains("hunter2"), "{line}");
+    }
+
+    #[test]
+    fn started_line_names_a_misconfigured_instance() {
+        let specs = [parse_instance("server=127.0.0.1:9501,token=").unwrap()];
+        let line = started_line(&specs);
+        assert!(
+            line.ends_with(
+                "started; instances: server=127.0.0.1:9501 misconfigured: token is empty: if you \
+                 used ${VAR}, the variable is empty, or PowerShell expanded it (use single quotes)"
+            ),
+            "{line}"
+        );
     }
 }

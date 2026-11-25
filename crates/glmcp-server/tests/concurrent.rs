@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use glmcp_protocol::log::Log;
 use glmcp_protocol::{ExecMode, GameInfo, Request, Response, decode_line, encode_line};
 use glmcp_server::client::{ClientError, GameClient};
-use glmcp_server::instances::InstanceSpec;
+use glmcp_server::instances::{InstanceSpec, TokenSetting};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -166,7 +166,7 @@ fn client(port: u16) -> Arc<GameClient> {
     Arc::new(GameClient::new(InstanceSpec {
         name: "local".into(),
         addr: format!("127.0.0.1:{port}"),
-        token: None,
+        token: TokenSetting::None,
     }))
 }
 
@@ -225,7 +225,7 @@ async fn a_timeout_keeps_the_session() {
         GameClient::new(InstanceSpec {
             name: "local".into(),
             addr: format!("127.0.0.1:{}", game.port),
-            token: None,
+            token: TokenSetting::None,
         })
         .with_log(log.clone()),
     );
@@ -395,7 +395,7 @@ async fn list_instances_queries_instances_in_parallel() {
     let spec = |name: &str, port: u16| InstanceSpec {
         name: name.into(),
         addr: format!("127.0.0.1:{port}"),
-        token: None,
+        token: TokenSetting::None,
     };
     let server = ArmaServer::new(
         vec![spec("a", a.port), spec("b", b.port)],

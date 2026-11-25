@@ -1,6 +1,6 @@
 # Keep the Token out of MCP config files
 
-Status: ready-for-agent
+Status: done
 
 The MCP server takes the Token as `--instance server=host:port,token=secret`. The secret then sits in plain text in the Claude Code MCP config (a project `.mcp.json` that may get committed, or `~/.claude.json`), in any `claude mcp add ...` line someone pastes into a chat or an issue, and in PowerShell history. The risk is accidental sharing. Other local users reading the process list is not in scope: on single-user Windows x64, a non-admin can't read another user's command line.
 
@@ -33,3 +33,18 @@ The MCP server takes the Token as `--instance server=host:port,token=secret`. Th
 
 - Comes from the grilling of issue 02, then grilled on 2026-11-25. Neither side logs the Token (`main.rs` `started_line` only records whether one is set).
 - No glossary change and no ADR: easy to reverse, and no surprising trade-off.
+
+## Comments
+
+### 2026-11-25: implemented
+
+Commits `9b02c31` (implementation, started from `04753b6`) and `849d3ed` (review fixes) on `improve/beta-19-token-off-command-line`.
+
+- `parse_instance` returns a `TokenSetting` (`None` / `Set` / `Misconfigured`). An unexpanded `${NAME}` (or `${NAME:-default}`, naming only the variable) and an empty `token=` are `Misconfigured`; `GameClient::connect` fails them with `misconfigured: ...` before opening a socket, so every tool call and `list_instances` shows the reason and the other Instances keep working. The startup stderr line and the log's `started` line name the problem.
+- Docs: user guide (SSH recipe, "Keeping the token out of your Claude Code config", `token` and `--instance` rows, "unauthorized" and new "misconfigured" troubleshooting), `glmcp.example.toml`, issue 18 item 4, CHANGELOG.
+
+`/code-review`:
+- Standards: no violations. Fixed: two `Option`s (`token` + `problem`) encoding three exclusive states became one `TokenSetting` enum, which also stops an unexpanded `${...}` being stored as a secret and keeps repeated `token=` options consistent; a ~200-character literal split. Left: the exact messages are repeated in tests, on purpose, since they pin user-facing text.
+- Spec: no gaps. Fixed: the empty-token message no longer says "unset" (Claude Code passes an unset variable as literal text); the troubleshooting entry no longer relies on what `claude mcp get` prints (unverified). Left: the integration test covers only the `${VAR}` case; the empty case is covered by unit tests.
+
+All `## Checks` passed (`.\check.ps1`). No manual check pending.
