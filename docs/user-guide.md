@@ -129,7 +129,7 @@ To change the options, register again from the same folder: `claude mcp remove a
 |---|---|
 | `get_game_info` | Mission, map, whether it is the Eden editor, server or Dedicated server, the game version and the versions of the Mod and the MCP server. |
 | `list_instances` | The games it is set up for and whether each one is connected. |
-| `execute_sqf` | Runs SQF and returns the value of its last expression. `call` mode (default) runs at once; `spawn` mode allows `sleep` and `waitUntil`. Requests time out after 10 seconds unless Claude asks for longer. A `spawn` script stops when its timeout passes or the MCP server disconnects. |
+| `execute_sqf` | Runs SQF and returns the value of its last expression. `call` mode (default) runs at once; `spawn` mode allows `sleep` and `waitUntil`. Requests time out after 10 seconds unless Claude asks for longer. A `spawn` script stops when its timeout passes, the MCP server disconnects, or you press Esc in Claude Code. |
 | `read_rpt` | Reads the end of the game's RPT: script errors, `diag_log` output, or only the lines one request wrote. |
 
 ### Launch parameters
