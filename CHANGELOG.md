@@ -7,6 +7,7 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 ### Added
 
 - Pressing Esc in Claude Code while `execute_sqf` runs now stops the script in the game (a `spawn` script that sleeps or waits stops at once), instead of letting it run until it finishes or its timeout passes. Other requests to the same instance carry on.
+- `CHANGELOG.md` ships in the Release zip and in `@glmcp`, so what changed between versions can be read offline.
 
 ### Changed
 
