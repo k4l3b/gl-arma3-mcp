@@ -7,11 +7,12 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use glmcp_protocol::{
-    ExecMode, GameInfo, MAX_HELLO_LINE, MAX_REQUEST_LINE, PRODUCT_VERSION, PROTOCOL_MISMATCH,
-    PROTOCOL_VERSION, Request, Response, check_timeout_ms, decode_line, encode_line,
+    ExecMode, GameInfo, MAX_HELLO_LINE, MAX_PENDING_EXECS, MAX_REQUEST_LINE, PRODUCT_VERSION,
+    PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request, Response, check_timeout_ms, decode_line,
+    encode_line,
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
@@ -30,6 +31,9 @@ pub const REMOTE_CLIENT_DISABLED: &str = "disabled: client connected to a remote
 /// State shared between the game-thread commands and the network sessions.
 pub struct Shared {
     pub pending: Pending,
+    /// One permit per Pending Exec, across all Sessions: an Exec holds it from its acceptance
+    /// until it ends, whichever way it ends, and none is left means `busy`.
+    exec_slots: Semaphore,
     pub info: RwLock<Option<GameInfo>>,
     pub token: Option<String>,
     pub log: Log,
@@ -51,6 +55,7 @@ impl Shared {
     pub fn new(token: Option<String>, log: Log, facts: ProcessFacts) -> Self {
         Self {
             pending: Pending::default(),
+            exec_slots: Semaphore::new(MAX_PENDING_EXECS),
             info: RwLock::new(None),
             token,
             log,
@@ -370,6 +375,12 @@ async fn execute(
     if !may_execute(info.is_multiplayer, info.is_server) {
         return Some(finish(None, Err(REMOTE_CLIENT_DISABLED.into()), false));
     }
+    // Never queued: the caller waits for, or cancels, its own Pending Execs. Held until this
+    // function returns, so every way the Exec ends frees it.
+    let Ok(_slot) = shared.exec_slots.try_acquire() else {
+        let busy = format!("busy: {MAX_PENDING_EXECS} Execs already pending on this Instance");
+        return Some(finish(None, Err(busy), false));
+    };
 
     let (exec_id, mut rx) = shared.pending.register();
     let chunks = split_escaped(code, CALLBACK_PAYLOAD_BUDGET);
@@ -1278,6 +1289,163 @@ mod tests {
         shared.set_lingering_throw(None);
         c.send(&Request::Info { id: 5 }).await;
         assert_eq!(lingering(c.recv().await.unwrap()), None);
+    }
+
+    /// The Pending Exec cap: at most `MAX_PENDING_EXECS` per Instance, across its Sessions.
+    mod busy {
+        use super::*;
+        use glmcp_protocol::MAX_PENDING_EXECS;
+
+        const BUSY: &str = "busy: 16 Execs already pending on this Instance";
+
+        /// Two Sessions holding 8 Pending `spawn` Execs each (ids 1..=8 on both). A's Exec 1
+        /// has `first_timeout_ms`; the rest wait a minute. Returns the internal ids, A's first.
+        async fn fill(
+            shared: &Arc<Shared>,
+            link: &Arc<FakeLink>,
+            first_timeout_ms: u64,
+        ) -> (Client, Client, Vec<String>) {
+            let mut a = connect(shared, link);
+            let mut b = connect(shared, link);
+            hello(&mut a, None).await;
+            hello(&mut b, None).await;
+            let mut ids = Vec::new();
+            for (n, c) in [&mut a, &mut b].into_iter().enumerate() {
+                for id in 1..=8 {
+                    let timeout_ms = if (n, id) == (0, 1) { first_timeout_ms } else { 60_000 };
+                    c.send(&spawn_exec(id, "sleep 30", timeout_ms)).await;
+                    ids.push(nth_exec_id(link, ids.len()).await);
+                }
+            }
+            assert_eq!(shared.exec_slots.available_permits(), 0);
+            (a, b, ids)
+        }
+
+        /// The number of `exec` callbacks the game got.
+        fn execs_sent(link: &FakeLink) -> usize {
+            link.sent.lock().unwrap().iter().filter(|(f, _)| f == "exec").count()
+        }
+
+        /// Waits for a slot to free, then checks a new Exec on `c` reaches the game.
+        async fn a_new_exec_runs(shared: &Shared, link: &FakeLink, c: &mut Client) {
+            let free = || shared.exec_slots.available_permits();
+            assert!(
+                poll_until(Duration::from_secs(2), free, |n| *n > 0).await > 0,
+                "no slot freed"
+            );
+            let before = execs_sent(link);
+            c.send(&spawn_exec(50, "1", 60_000)).await;
+            nth_exec_id(link, before).await;
+        }
+
+        fn assert_busy(resp: Option<Response>, want_id: u64) {
+            match resp {
+                Some(Response::Exec { id, exec_id, ok, error, .. }) => assert_eq!(
+                    (id, exec_id, ok, error.as_deref()),
+                    (want_id, None, false, Some(BUSY))
+                ),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn the_17th_exec_across_two_sessions_is_busy_and_never_reaches_the_game() {
+            assert_eq!(MAX_PENDING_EXECS, 16);
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (_a, mut b, _ids) = fill(&shared, &link, 60_000).await;
+            let start = Instant::now();
+            b.send(&exec(17, "1", 60_000)).await;
+            assert_busy(b.recv().await, 17);
+            assert!(start.elapsed() < Duration::from_secs(1), "busy was not immediate");
+            assert_eq!(execs_sent(&link), 16, "the busy Exec reached the game");
+        }
+
+        #[tokio::test]
+        async fn a_result_frees_a_slot() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, ids) = fill(&shared, &link, 60_000).await;
+            shared.pending.push_chunk(&ids[0], true, 0, 1, "1".into()).unwrap();
+            assert!(matches!(a.recv().await, Some(Response::Exec { id: 1, ok: true, .. })));
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn a_script_error_frees_a_slot() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, ids) = fill(&shared, &link, 60_000).await;
+            shared.pending.push_chunk(&ids[0], false, 0, 1, "boom".into()).unwrap();
+            assert!(matches!(a.recv().await, Some(Response::Exec { id: 1, ok: false, .. })));
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn a_timeout_frees_a_slot() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, _ids) = fill(&shared, &link, 300).await;
+            match a.recv().await {
+                Some(Response::Exec { id: 1, error: Some(e), .. }) => {
+                    assert!(e.starts_with("timeout"), "{e}")
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn a_cancel_by_the_caller_frees_a_slot() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, ids) = fill(&shared, &link, 60_000).await;
+            a.send(&Request::Cancel { id: 1 }).await;
+            assert!(cancel_sent(&link, &ids[0], Duration::from_secs(1)).await, "not cancelled");
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn a_closed_session_frees_its_slots() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (a, mut b, _ids) = fill(&shared, &link, 60_000).await;
+            drop(a);
+            let free = || shared.exec_slots.available_permits();
+            let free = poll_until(Duration::from_secs(2), free, |n| *n == 8).await;
+            assert_eq!(free, 8, "A's 8 slots were not all freed");
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn a_context_change_frees_every_slot() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, _ids) = fill(&shared, &link, 60_000).await;
+            shared.pending.cancel_all("context changed");
+            for c in [&mut a, &mut b] {
+                for _ in 1..=8 {
+                    let resp = c.recv().await;
+                    assert!(
+                        matches!(&resp, Some(Response::Exec { error: Some(e), .. }) if e == "context changed"),
+                        "{resp:?}"
+                    );
+                }
+            }
+            assert_eq!(shared.exec_slots.available_permits(), MAX_PENDING_EXECS);
+            a_new_exec_runs(&shared, &link, &mut b).await;
+        }
+
+        #[tokio::test]
+        async fn info_and_read_rpt_answer_while_the_cap_is_full() {
+            let (shared, link) = setup(None, Some(info(false, true)), None);
+            let (mut a, mut b, _ids) = fill(&shared, &link, 60_000).await;
+            a.send(&Request::Info { id: 20 }).await;
+            assert!(matches!(a.recv().await, Some(Response::Info { id: 20, info: Some(_) })));
+            b.send(&Request::ReadRpt { id: 21, exec: None, pattern: None, lines: Some(5) }).await;
+            // No RPT in this test: an answer of either kind shows it was not refused as busy.
+            match b.recv().await {
+                Some(Response::Rpt { id: 21, .. }) => {}
+                Some(Response::Error { id: Some(21), message, .. }) => {
+                    assert!(!message.starts_with("busy"), "{message}")
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+            assert_eq!(shared.exec_slots.available_permits(), 0);
+        }
     }
 
     mod read_rpt {
