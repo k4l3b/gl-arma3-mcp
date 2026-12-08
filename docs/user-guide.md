@@ -106,7 +106,7 @@ They need not have the same version. When they can't work together, every tool f
 | `bind` | `127.0.0.1` | Address to listen on. Anything other than your own PC (loopback) requires `token`. |
 | `client_port` | `9500` | Port in the game (Eden, single player, MP host). |
 | `server_port` | `9501` | Port on a Dedicated server (`arma3server_x64.exe`). |
-| `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`; see [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config)). |
+| `token` | none | A secret the MCP server must send (`--instance ...,token=<secret>`; see [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config)). Keep it under about 16000 characters: the game drops a longer one unanswered (see ["not connected"](#not-connected)). |
 | `log_dir` | none | Folder for the Mod's own log file: connections, requests and their outcome, never your code, results or the token. A relative path starts at the folder holding `glmcp.toml`. Without it nothing is logged. One file per game run: `glmcp_<client\|server>_<date>_<time>.log`. If the folder can't be written, the bridge still runs and the RPT's `ready` line shows `;log-error:<reason>` after `listening:<port>`. |
 | `rpt_dir` | none | Folder holding the game's RPT, for `read_rpt`. Only for unusual setups: by default the `-profiles=` folder from the command line is used, else `%LOCALAPPDATA%\Arma 3`. A relative path starts at the folder holding `glmcp.toml`. |
 
@@ -202,6 +202,8 @@ For several games with different tokens, use one variable each (e.g. `GLMCP_TOKE
 ### "not connected"
 
 The MCP server can't reach the game. Check, in order: the game is running with a mission open; the RPT has the `ready` line with the port you registered (9500 for the game, 9501 for a server); `--instance` uses that port. For a remote server, the SSH tunnel is open.
+
+If it says **"connection closed by game"** every time while the game is up, check the token's length: the game drops a connection whose opening request is over 16 KiB, before reading its token, without saying why. Its `log_dir` log shows `refused: hello longer than 16384 bytes`. Use a token under about 16000 characters, in `glmcp.toml` and on `--instance`.
 
 ### "rejected by game" (update the Mod or the MCP server)
 
