@@ -1,4 +1,4 @@
-//! Many requests at once on one Instance (issue 13): replies are routed by id, so a slow Exec
+//! Many requests at once on one Instance (issue #74): replies are routed by id, so a slow Exec
 //! holds up nobody, and one request's timeout or bad reply is handled without guessing.
 
 use std::sync::Arc;
