@@ -3,6 +3,7 @@
 pub mod chunks;
 pub mod config;
 pub mod guard;
+pub mod lines;
 pub mod link;
 pub use glmcp_protocol::log;
 pub mod pending;

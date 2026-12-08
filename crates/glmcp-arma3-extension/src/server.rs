@@ -7,15 +7,16 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use glmcp_protocol::{
-    ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request, Response,
-    decode_line, encode_line,
+    ExecMode, GameInfo, MAX_HELLO_LINE, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION,
+    Request, Response, decode_line, encode_line,
 };
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::chunks::{CALLBACK_PAYLOAD_BUDGET, split_escaped};
 use crate::config::may_execute;
 use crate::guard;
+use crate::lines::{LineError, LineReader};
 use crate::link::GameLink;
 use crate::log::Log;
 use crate::pending::{Outcome, Pending};
@@ -121,11 +122,19 @@ where
 {
     let session = format!("s{}", shared.next_session.fetch_add(1, Ordering::Relaxed));
     let (reader, mut writer) = tokio::io::split(stream);
-    let mut lines = BufReader::new(reader).lines();
+    let mut lines = LineReader::new(reader);
 
-    // Handshake.
-    let hello = match tokio::time::timeout(HELLO_TIMEOUT, lines.next_line()).await {
+    // Handshake. The token is not checked yet, so whoever reached the port gets no more than
+    // `MAX_HELLO_LINE` bytes buffered, and no reply past them.
+    let hello = match tokio::time::timeout(HELLO_TIMEOUT, lines.next_line(MAX_HELLO_LINE)).await {
         Ok(Ok(Some(line))) => decode_line::<Request>(&line).ok(),
+        Ok(Err(LineError::TooLong)) => {
+            shared.log.event(|| {
+                format!("session {session} refused: hello longer than {MAX_HELLO_LINE} bytes")
+            });
+            let _ = writer.shutdown().await;
+            return;
+        }
         _ => None,
     };
     let first = greet(hello, &shared);
@@ -157,7 +166,8 @@ where
     // is spawned, so a `cancel` read right after its Exec always finds it.
     let cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> = Arc::default();
 
-    while let Ok(Some(line)) = lines.next_line().await {
+    // Requests are not capped yet: `MAX_REQUEST_LINE` is not enforced on this side.
+    while let Ok(Some(line)) = lines.next_line(usize::MAX).await {
         if line.trim().is_empty() {
             continue;
         }
@@ -752,6 +762,43 @@ mod tests {
         shared.script_error_eh.store(false, Ordering::Relaxed);
         let mut c = connect(&shared, &link);
         assert_eq!(hello(&mut c, None).await, Some(Response::error(None, "unauthorized")));
+    }
+
+    /// A `hello` line one byte past the cap: `{"op":"hello",...,"token":"xxx…"}`.
+    fn oversize_hello() -> String {
+        let line = encode_line(&Request::Hello { protocol: PROTOCOL_VERSION, token: None });
+        let pad = "x".repeat(MAX_HELLO_LINE);
+        let line = line.trim_end().replace("\"token\":null", &format!("\"token\":\"{pad}\""));
+        line[..=MAX_HELLO_LINE].to_string()
+    }
+
+    #[tokio::test]
+    async fn an_oversize_hello_is_dropped_unanswered_and_logged() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        let line = oversize_hello() + "\n";
+        c.writer.write_all(line.as_bytes()).await.unwrap();
+        assert_eq!(c.recv().await, None);
+        let text = log_text_with(&dir, "refused").await;
+        assert!(text.contains("session s0 refused: hello longer than 16384 bytes"), "{text}");
+        assert!(!text.contains("xxxx"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn an_oversize_hello_without_newline_is_dropped_before_the_handshake_timeout() {
+        let (shared, link) = setup(None, None, None);
+        let mut c = connect(&shared, &link);
+        c.writer.write_all(oversize_hello().as_bytes()).await.unwrap();
+        let closed = tokio::time::timeout(HELLO_TIMEOUT / 5, c.lines.next_line()).await;
+        assert!(matches!(closed, Ok(Ok(None))), "{closed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_hello_with_a_long_token_opens_a_session() {
+        let token = "t".repeat(4096);
+        let (shared, link) = setup(Some(&token), None, None);
+        let mut c = connect(&shared, &link);
+        assert_eq!(hello(&mut c, Some(&token)).await, Some(Response::Hello { info: None }));
     }
 
     #[tokio::test]

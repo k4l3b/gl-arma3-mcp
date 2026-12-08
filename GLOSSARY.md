@@ -66,6 +66,10 @@ _Avoid_: command, job, request (alone)
 **Mode**:
 How an Exec runs: `call` (immediate, unscheduled) or `spawn` (scheduled, may suspend).
 
+**Pending Exec**:
+An Exec the Extension has accepted that has not ended yet: no result, Script error, or cancellation so far. An Instance has at most a fixed number of them at once.
+_Avoid_: running Exec (a `spawn` Exec may be pending before its script starts)
+
 **Cancelled Exec**:
 An Exec the bridge stops before it finishes, because its timeout passed, its Session closed, or its caller cancelled it (e.g. Esc in Claude Code). Its script is stopped in the game and it never sends a result.
 _Avoid_: killed, aborted (aborted means code that a Script error stopped)
