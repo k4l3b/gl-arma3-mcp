@@ -32,6 +32,7 @@ Notes:\n\
 - A syntax error, or a runtime error that stops the code, fails the tool with the Script errors the engine reported (line, position, message); so does an uncaught `throw`, with the thrown value (cut to about 16000 characters). An uncaught `throw` in a script your code `spawn`s can't be caught for you; while it lingers, results carry a `warning:`, and any spawned script ends silently at its first taken `exitWith`/`breakOut`. Wrap spawned code in `try`. Errors the code survives are listed after the result under `script errors:`; the result is still returned, but may be wrong. The engine reports only the first error of each scope (a `call {}`, a loop iteration, the code itself), when that scope ends, so the error that stopped the code may be any of those listed, or missing, and later errors in the same scope are not reported; errors inside object event handlers are never reported here. Some errors only show up as \"nil\" or an unexpected value. When a result is \"nil\" or unexpected, call `read_rpt` with `exec` set to the result's `exec:` id (e.g. \"e42\") to see the errors and diag_log output of that Exec. Return explicit values (e.g. `[_a, _b]`) to validate assumptions.\n\
 - Prefer code without comments: they add nothing to an Exec and cost tokens. If present, `//` and `/* */` are blanked before compiling, so error lines and positions still match. Preprocessor directives (`#define`, `#include`, ...) are not supported.\n\
 - In the Eden editor (is_3den = true) use 3DEN commands such as `create3DENEntity`, `set3DENAttribute`, `all3DENEntities`; changes are saved with the mission. In a running mission/preview use normal mission commands.\n\
+- Limits: the code can be up to 1 MiB once encoded as JSON (quotes and line breaks count twice), and `timeout_ms` must be between 1 and 600000 (10 minutes). Outside them the tool fails before anything reaches the game (`code too large: ...`, `timeout_ms must be between 1 and 600000`): split the work, or build large data in the game.\n\
 - Call `get_game_info` first to know whether you are in the editor, a preview, or on a dedicated server.";
 
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
@@ -49,7 +50,7 @@ pub struct ExecuteSqfParams {
     pub instance: Option<String>,
     /// "call" (default, immediate, no suspension) or "spawn" (scheduled, allows sleep/waitUntil).
     pub mode: Option<Mode>,
-    /// Maximum time to wait for the result, in milliseconds. Default 10000.
+    /// Maximum time to wait for the result, in milliseconds, between 1 and 600000. Default 10000.
     pub timeout_ms: Option<u64>,
 }
 
@@ -181,6 +182,8 @@ impl ArmaServer {
                     error(format!("{}{trailer}", r.error.unwrap_or_else(|| "unknown error".into())))
                 }
             }
+            // About the request, not the Instance: nothing was sent.
+            Err(ClientError::Invalid(m)) => error(m),
             Err(e) => error(format!("instance {:?}: {e}", client.spec.name)),
         })
     }
