@@ -10,3 +10,4 @@ An MCP server and an Extension open a Session only when both speak the same Prot
 ## Consequences
 
 - Renaming or removing a `hello` field, or making the refusal's new fields required, strands every older pair with an unreadable error. Treat the handshake types as frozen in review.
+- Since Protocol 5 an Extension reads at most 16 KiB of the `hello` line (`MAX_HELLO_LINE`) before it checks the token, and drops a longer one unanswered rather than refusing it: past the cap it has nothing it trusts to reply to. That size is frozen with the shape: a `hello` with every optional field added must stay well under 16 KiB plus a realistic token, or older Extensions drop it without the refusal that says what to update.

@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Changed
+
+- Protocol version 5: update the Mod and the MCP server together. It adds limits on what a connection may ask of the game. First of them: the game drops a connection whose opening line is over 16 KiB, before checking its token, so whoever reaches the port can't make Arma hold an endless line in memory. A `token` must now stay under about 16000 characters.
+
 ## 0.1.0-rc.4 - 2026-11-25
 
 ### Added
