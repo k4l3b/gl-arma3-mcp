@@ -12,15 +12,17 @@ pub const PROTOCOL_VERSION: u32 = 5;
 // Limits on what one Session may ask of an Instance (Protocol 5). Fixed, not configurable: they
 // keep a shared Mod safe by default, and none has been needed bigger yet.
 
-/// The longest `hello` line, in bytes, an Extension reads before it checks the token; a longer
-/// one drops the connection unanswered. A real `hello` is about 100 bytes plus the token. The
-/// margin is wide because the handshake's shape is frozen (ADR-0008): an old Extension must
-/// still read the `hello` of every later MCP server, optional fields added included.
+/// The longest `hello` line, in bytes and without its line ending, an Extension reads before it
+/// checks the token; a longer one drops the connection unanswered. A real `hello` is about 100
+/// bytes plus the token. The margin is wide because the handshake's shape is frozen (ADR-0008):
+/// an old Extension must still read the `hello` of every later MCP server, optional fields
+/// added included.
 pub const MAX_HELLO_LINE: usize = 16 * 1024;
 
-/// The longest request line, in bytes, after the handshake, measured on the encoded JSON (so it
-/// covers escaping: `"` and a newline take two bytes each). In practice it caps an Exec's code:
-/// 10 times the 100 KB that must survive the round trip, about 64 argument chunks for the Addon.
+/// The longest request line, in bytes, after the handshake: the encoded JSON without its line
+/// ending (so it covers escaping: `"` and a newline take two bytes each). In practice it caps an
+/// Exec's code: 10 times the 100 KB that must survive the round trip, about 64 argument chunks
+/// for the Addon.
 pub const MAX_REQUEST_LINE: usize = 1024 * 1024;
 
 /// The most Pending Execs one Instance holds at once, across all its Sessions. Every `call` Exec

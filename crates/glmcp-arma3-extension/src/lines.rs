@@ -1,5 +1,6 @@
-//! Reading a Session's request lines with a size cap, so a peer can't make the Extension
-//! buffer a line of any length inside Arma's process.
+//! Reading a connection's lines (its `hello`, then its Session's requests) with a size cap, so
+//! whoever reaches the port can't make the Extension buffer a line of any length inside Arma's
+//! process.
 
 use std::io;
 
@@ -24,8 +25,11 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
     }
 
     /// The next line without its `\n` (or `\r\n`); `None` at the end of the stream. `max` caps
-    /// the bytes before the `\n`: past it, reading stops and the line is [`LineError::TooLong`],
-    /// having buffered no more than `max` bytes of it.
+    /// the line's bytes, its `\r\n` or `\n` left out: past it, reading stops and the line is
+    /// [`LineError::TooLong`], having buffered no more than `max + 1` bytes of it.
+    ///
+    /// Not cancel-safe: dropping the future mid-line loses the part already read, so don't
+    /// race it in a `select!` against anything that lets the Session go on reading.
     pub async fn next_line(&mut self, max: usize) -> Result<Option<String>, LineError> {
         let mut line = Vec::new();
         loop {
@@ -34,11 +38,17 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
                 if line.is_empty() {
                     return Ok(None);
                 }
+                // No `\n` came, so a last `\r` is part of the line.
+                if line.len() > max {
+                    return Err(LineError::TooLong);
+                }
                 break;
             }
             let newline = available.iter().position(|&b| b == b'\n');
             let take = newline.unwrap_or(available.len());
-            if line.len() + take > max {
+            // A `\r` read last may be the start of the line's `\r\n`: not counted yet.
+            let last = if take > 0 { available.get(take - 1) } else { line.last() };
+            if line.len() + take - usize::from(last == Some(&b'\r')) > max {
                 return Err(LineError::TooLong);
             }
             line.extend_from_slice(&available[..take]);
@@ -77,6 +87,13 @@ mod tests {
     async fn a_line_at_the_cap_is_read_one_byte_more_is_too_long() {
         assert_eq!(read_all(b"abcd\n", 4).await, [Ok(Some("abcd".into())), Ok(None)]);
         assert_eq!(read_all(b"abcde\n", 4).await, [Err("TooLong".into())]);
+    }
+
+    #[tokio::test]
+    async fn the_cap_leaves_out_the_line_ending() {
+        assert_eq!(read_all(b"abcd\r\n", 4).await, [Ok(Some("abcd".into())), Ok(None)]);
+        assert_eq!(read_all(b"abcd\rx\n", 4).await, [Err("TooLong".into())]);
+        assert_eq!(read_all(b"abcd\r", 4).await, [Err("TooLong".into())]);
     }
 
     #[tokio::test]
