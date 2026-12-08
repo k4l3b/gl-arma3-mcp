@@ -1,4 +1,4 @@
-//! A request whose future is dropped (issue 25): its line reaches the game whole or not at all,
+//! A request whose future is dropped (issue #86): its line reaches the game whole or not at all,
 //! so the other requests sharing the Session never see a corrupted stream.
 
 use std::sync::{Arc, Mutex};

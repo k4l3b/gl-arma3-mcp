@@ -4,11 +4,11 @@
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in `k4l3b/gl-arma3-mcp` (`gh` CLI); a spec's tickets are its sub-issues. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-The five default triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+The five default triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), as GitHub labels; done work is a closed issue. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
