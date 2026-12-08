@@ -35,6 +35,18 @@ pub const MAX_PENDING_EXECS: usize = 16;
 /// typo is reported.
 pub const EXEC_TIMEOUT_MS: std::ops::RangeInclusive<u64> = 1..=600_000;
 
+/// Refuses a `timeout_ms` outside [`EXEC_TIMEOUT_MS`], with the text both sides report.
+pub fn check_timeout_ms(timeout_ms: u64) -> Result<(), String> {
+    if EXEC_TIMEOUT_MS.contains(&timeout_ms) {
+        return Ok(());
+    }
+    Err(format!(
+        "timeout_ms must be between {} and {}",
+        EXEC_TIMEOUT_MS.start(),
+        EXEC_TIMEOUT_MS.end()
+    ))
+}
+
 /// The Product version this crate was built with: the Mod's and the MCP server's are the same
 /// within one Release (ADR-0006).
 pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");

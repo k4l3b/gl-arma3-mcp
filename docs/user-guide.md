@@ -129,7 +129,7 @@ To change the options, register again from the same folder: `claude mcp remove a
 |---|---|
 | `get_game_info` | Mission, map, whether it is the Eden editor, server or Dedicated server, the game version and the versions of the Mod and the MCP server. |
 | `list_instances` | The games it is set up for and whether each one is connected. |
-| `execute_sqf` | Runs SQF and returns the value of its last expression. `call` mode (default) runs at once; `spawn` mode allows `sleep` and `waitUntil`. Requests time out after 10 seconds unless Claude asks for longer. A `spawn` script stops when its timeout passes, the MCP server disconnects, or you press Esc in Claude Code. |
+| `execute_sqf` | Runs SQF and returns the value of its last expression. `call` mode (default) runs at once; `spawn` mode allows `sleep` and `waitUntil`. Requests time out after 10 seconds unless Claude asks for longer, up to 10 minutes. The code can be up to 1 MiB. A `spawn` script stops when its timeout passes, the MCP server disconnects, or you press Esc in Claude Code. |
 | `read_rpt` | Reads the end of the game's RPT: script errors, `diag_log` output, or only the lines one request wrote. |
 
 ### Launch parameters
@@ -241,6 +241,10 @@ The game was started with No Logs (`-noLogs`), so it writes no script errors or 
 - **No Pause is off**: in the Eden editor, its preview and single player, game time stands still while the window has no focus, so code that waits on it (`sleep`, mission time) never finishes, while quick code still answers. Turn No Pause on ([step 2](#2-set-up-arma-3-launcher)).
 - **The code waits** (`sleep`, `waitUntil`, a long loop): `call` mode doesn't allow waiting at all, and requests stop after 10 seconds unless Claude asks for more. Ask Claude to use `spawn` mode or a longer timeout.
 - **The mission changed** while code was running (preview started or ended, mission restarted): requests then fail with "context changed". Run them again.
+
+### "code too large"
+
+The code Claude sent is over the 1 MiB limit on one request (1048576 bytes, counted after quotes and line breaks are escaped), so nothing was sent to the game. Ask Claude to split the work into smaller requests, or to build large data in the game instead of pasting it into the code.
 
 ### Nothing runs while I'm joined to a server
 

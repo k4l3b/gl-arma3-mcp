@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use glmcp_protocol::log::Log;
 use glmcp_protocol::{
-    ExecMode, GameInfo, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION, Request, Response,
-    decode_line, encode_line,
+    ExecMode, GameInfo, MAX_REQUEST_LINE, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION,
+    Request, Response, check_timeout_ms, decode_line, encode_line,
 };
 use socket2::SockRef;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, Lines};
@@ -46,6 +46,9 @@ pub enum ClientError {
     /// The Instance's `--instance` value can't work (e.g. an unexpanded `${VAR}` Token), so
     /// nothing is sent.
     Misconfigured(String),
+    /// The request breaks a Protocol limit (code too large, `timeout_ms` out of range), so
+    /// nothing is sent. Its text says which, on its own.
+    Invalid(String),
     /// The caller cancelled the request (e.g. Esc in Claude Code). An Exec that reached the game
     /// was told to stop.
     Cancelled,
@@ -59,6 +62,7 @@ impl std::fmt::Display for ClientError {
             ClientError::Protocol(e) => write!(f, "protocol error: {e}"),
             ClientError::Remote(e) => write!(f, "rejected by game: {e}"),
             ClientError::Misconfigured(e) => write!(f, "misconfigured: {e}"),
+            ClientError::Invalid(e) => f.write_str(e),
             ClientError::Cancelled => write!(f, "cancelled"),
         }
     }
@@ -476,7 +480,11 @@ impl GameClient {
         let id = self.next_id();
         let req = Request::Exec { id, code, mode, timeout_ms };
         let wait = Duration::from_millis(timeout_ms) + EXEC_GRACE;
-        let result = match self.request(&req, wait, cancel).await {
+        let result = match check_exec(&req, timeout_ms) {
+            Err(e) => Err(Failure::Request(e)),
+            Ok(()) => self.request(&req, wait, cancel).await,
+        };
+        let result = match result {
             Ok(Response::Exec {
                 exec_id,
                 ok,
@@ -650,6 +658,19 @@ impl GameClient {
         let reader = tokio::spawn(read_replies(lines, shared.clone()));
         Ok(Session { writer: Arc::new(Mutex::new(writer)), shared, reader })
     }
+}
+
+/// Refuses an Exec the Extension would refuse or close the Session over: a `timeout_ms` out of
+/// range, or a line over `MAX_REQUEST_LINE` (measured encoded, so escaping counts).
+fn check_exec(req: &Request, timeout_ms: u64) -> Result<(), ClientError> {
+    check_timeout_ms(timeout_ms).map_err(ClientError::Invalid)?;
+    let len = encode_line(req).trim_end().len();
+    if len > MAX_REQUEST_LINE {
+        return Err(ClientError::Invalid(format!(
+            "code too large: {len} bytes encoded, limit {MAX_REQUEST_LINE}"
+        )));
+    }
+    Ok(())
 }
 
 /// A refused `hello` in words that say what to update. The side with the lower Protocol version

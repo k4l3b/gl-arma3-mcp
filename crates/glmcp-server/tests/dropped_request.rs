@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use glmcp_protocol::{ExecMode, GameInfo, Request, Response, decode_line, encode_line};
+use glmcp_protocol::{
+    ExecMode, GameInfo, MAX_REQUEST_LINE, Request, Response, decode_line, encode_line,
+};
 use glmcp_server::client::{ClientError, GameClient};
 use glmcp_server::instances::{InstanceSpec, TokenSetting};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -13,10 +15,15 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-/// Big enough to fill the socket buffers on both sides. On Windows a send takes a whole line or
+/// The code of one large Exec: its line stays just under `MAX_REQUEST_LINE`, so several are
+/// sent to fill the socket buffers on both sides. On Windows a send takes a whole line or
 /// nothing, so a line is not cut here in practice; the cut itself is tested on an in-memory pipe
 /// (`client::tests`). These tests check the whole chain against a game.
-const LARGE: usize = 16 * 1024 * 1024;
+const LARGE: usize = MAX_REQUEST_LINE - 1024;
+
+/// How many large Execs fill the socket buffers: 48 MiB, as many as these tests needed with
+/// lines before the cap.
+const FILLS: usize = 48;
 
 /// A fake Extension that stops reading after `hello` until `resume` is notified, then answers
 /// every request at once. Like the real one, an undecodable line gets an `Error` without an id.
@@ -129,10 +136,14 @@ async fn settle() {
 async fn a_request_dropped_mid_write_leaves_the_session_usable() {
     let game = Game::start().await;
     let c = client(game.port);
-    // Opens the Session (the game answers `hello`, then stops reading) and fills the socket.
-    let large = exec(&c, "x".repeat(LARGE));
+    // Opens the Session (the game answers `hello`, then stops reading) and fills the socket;
+    // the last line written is then mid-write.
+    let first = exec(&c, "x".repeat(LARGE));
     settle().await;
-    large.abort();
+    let mut large = vec![first];
+    large.extend((1..FILLS).map(|_| exec(&c, "x".repeat(LARGE))));
+    settle().await;
+    large.iter().for_each(JoinHandle::abort);
     settle().await;
     let other = {
         let c = c.clone();
@@ -143,21 +154,26 @@ async fn a_request_dropped_mid_write_leaves_the_session_usable() {
     let r = tokio::time::timeout(Duration::from_secs(20), other).await.unwrap().unwrap();
     assert_eq!(r, Ok(Some(info())));
     assert!(c.is_connected().await);
-    // The dropped Exec's line was finished, not cut.
-    assert_eq!(game.execs().len(), 1);
+    // The dropped Execs' lines that went out were finished, not cut: each decoded whole.
+    let execs = game.execs();
+    assert!(!execs.is_empty());
+    assert!(execs.iter().all(|code| code.len() == LARGE));
 }
 
 #[tokio::test]
 async fn a_request_dropped_while_waiting_for_the_writer_never_reaches_the_game() {
     let game = Game::start().await;
     let c = client(game.port);
-    // Windows takes a whole send while the socket has room: by the third large line it has none,
-    // and that line holds the writer until the game reads again.
+    // Windows takes a whole send while the socket has room: well before the last large line it
+    // has none, and that line holds the writer until the game reads again.
+    let fills: Vec<String> = (0..FILLS).map(|n| format!("{n:02}")).collect();
     let mut large = Vec::new();
-    for fill in ["a", "b", "c"] {
-        large.push(exec(&c, fill.repeat(LARGE)));
-        settle().await;
+    for fill in &fills {
+        large.push(exec(&c, fill.repeat(LARGE / 2)));
+        // Each one queues at the writer before the next, so they go out in order.
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    settle().await;
     let dropped = exec(&c, "dropped".into());
     settle().await;
     dropped.abort();
@@ -170,6 +186,6 @@ async fn a_request_dropped_while_waiting_for_the_writer_never_reaches_the_game()
     }
     // Every line sent before it has been read once this reply arrives.
     assert_eq!(c.info().await, Ok(Some(info())));
-    let execs: Vec<_> = game.execs().iter().map(|code| code[..1].to_string()).collect();
-    assert_eq!(execs, ["a", "b", "c"]);
+    let execs: Vec<_> = game.execs().iter().map(|code| code[..2].to_string()).collect();
+    assert_eq!(execs, fills);
 }
