@@ -246,6 +246,10 @@ The game was started with No Logs (`-noLogs`), so it writes no script errors or 
 
 The code Claude sent is over the 1 MiB limit on one request (1048576 bytes, counted after quotes and line breaks are escaped), so nothing was sent to the game. Ask Claude to split the work into smaller requests, or to build large data in the game instead of pasting it into the code.
 
+### "busy: 16 Execs already pending on this Instance"
+
+The game is already running 16 requests for this instance, counted across every connection to it (a Game client and a Dedicated server count separately), so this one was refused at once and nothing was sent to the game. It isn't queued: run it again once others have finished. Usually Claude's own `spawn` requests are still waiting (`sleep`, `waitUntil`); wait for them, or press Esc in Claude Code to cancel them. Other tools, such as `get_game_info` and `read_rpt`, keep working meanwhile.
+
 ### Nothing runs while I'm joined to a server
 
 By design: a game joined to someone else's server never runs Claude's code (the RPT shows `[GLMCP] client connected to a remote server: bridge disabled`). Use a server instance instead ([Dedicated server](#dedicated-server-on-the-same-pc)).
