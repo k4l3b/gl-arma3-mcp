@@ -1,4 +1,4 @@
-//! Cancelling one Exec while its Session stays open (issue 30): Esc in Claude Code cancels the
+//! Cancelling one Exec while its Session stays open (issue #91): Esc in Claude Code cancels the
 //! tool call's token, and the game is told to stop that Exec.
 
 use std::sync::{Arc, Mutex};

@@ -250,7 +250,7 @@ async fn reconnects_after_restart() {
     game.stop().await;
 }
 
-/// Issue 21: the Session left over from the previous Instance run is stale; the first call
+/// Issue #82: the Session left over from the previous Instance run is stale; the first call
 /// after a restart must open a new one instead of failing.
 #[tokio::test]
 async fn first_call_after_restart_succeeds() {

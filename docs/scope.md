@@ -13,7 +13,7 @@ From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, pr
 3. **Both Modes**: `call` (immediate) and `spawn` (may `sleep`/`waitUntil`; waits until it finishes or times out).
 4. **Feedback**: the return value plus bridge errors (timeout, not connected, unauthorized…), and the Instance's RPT.
 5. **Shareable**: the Mod will be shared, so defaults are safe from day one.
-6. **Distributed**: final Releases ship as a GitHub Release (Mod plus MCP server) and the Mod also on Steam Workshop; Release candidates ship on GitHub only. Bikey signing is in scope if it proves cheap (see `.scratch/beta/issues/17-pbo-signing.md`).
+6. **Distributed**: final Releases ship as a GitHub Release (Mod plus MCP server) and the Mod also on Steam Workshop; Release candidates ship on GitHub only. Bikey signing is in scope if it proves cheap (see issue #78).
 
 ## Non-goals (for now)
 

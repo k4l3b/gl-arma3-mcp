@@ -5,14 +5,14 @@ How work reaches `main`, and how Releases and Release candidates are frozen. The
 ## Branches
 
 - **`main`** is the only long-lived branch. It always passes `check.ps1` and `build.ps1`, but it is not guaranteed to be release-ready.
-- **Work branches** are named `<type>/<slug>`, with `<type>` one of `feat` (new capability), `fix` (bug), `improve` (better existing behaviour), `chore` (tooling, process, agent skills) or `docs` (documentation only). A branch for a ticket `.scratch/<feature>/issues/<NN>-<ticket-slug>.md` is `<type>/<feature>-<NN>-<ticket-slug>`: `feat/beta-03-exec-timeout` for `.scratch/beta/issues/03-exec-timeout.md`. A branch for a whole spec is `<type>/<feature>`. A branch cut from another work branch merges back into that branch.
+- **Work branches** are named `<type>/<slug>`, with `<type>` one of `feat` (new capability), `fix` (bug), `improve` (better existing behaviour), `chore` (tooling, process, agent skills) or `docs` (documentation only). A branch for an issue is `<type>/<n>-<slug>`, with `<n>` the GitHub issue number and `<slug>` a few words of its title: `feat/123-exec-timeout` for issue #123 "Exec timeout". A branch for a whole spec uses the spec issue's number the same way. Branches from before the move to GitHub issues use the old `<feature>-<NN>` form (`feat/beta-04-rpt`); the parent issues #61 and #96 map those numbers. A branch cut from another work branch merges back into that branch.
 - **`release/x.y`** maintenance branches exist only when a fix to a published version cannot come from `main` (because `main` already holds unreleased features). They are created from the tag at that moment, never in advance.
 - No commits go directly to `main` except release commits. The pre-commit hook enforces this; `release.ps1` sets `GLMCP_RELEASE=1` to pass it.
 
 ## Landing a work branch
 
 1. `/implement` creates the branch when it starts on `main`.
-2. `/implement-finish` adds a line under `## Unreleased` in `CHANGELOG.md` when the change is visible to users, pushes the branch, opens a PR (body via `/pr`), merges into the parent branch with a merge commit (`gh pr merge --merge --delete-branch`), then switches to the parent branch and pulls. If the ticket still has a check pending (e.g. Eden), it asks before merging: merge and leave the ticket open until the check passes; merge, and this landing is the check, so the ticket's close lands in the same PR; or stop. A check that passes only after the merge (e.g. running a skill on `main`) is closed later on its own branch.
+2. `/implement-finish` adds a line under `## Unreleased` in `CHANGELOG.md` when the change is visible to users, pushes the branch, opens a PR (body via `/pr`), merges into the parent branch with a merge commit (`gh pr merge --merge --delete-branch`), then switches to the parent branch and pulls. If the issue still has a check pending (e.g. Eden), it asks before merging: merge and leave the issue open until the check passes; merge, and this landing is the check, so the issue is closed right after the merge; or stop. With nothing pending, it closes the issue after the merge. A check that passes only after the merge (e.g. running a skill on `main`) is closed later on its own branch.
 
 ## Versions
 
@@ -67,7 +67,7 @@ glmcp-<version>.zip
 ├── glmcp-arma3-server.exe
 └── @glmcp/
     ├── addons/glmcp_main.pbo
-    ├── keys/              (if signed, see .scratch/beta/issues/17-pbo-signing.md)
+    ├── keys/              (if signed, see issue #78)
     ├── glmcp_x64.dll
     ├── glmcp.example.toml
     ├── mod.cpp            (name, author, logos and Website link for the Launcher and menus)
@@ -89,7 +89,7 @@ Workshop upload is manual: publish the `@glmcp` folder from the final zip with t
 
 ## Tester reports
 
-Testers report through the community channel. Each report is triaged into `.scratch/<feature>/issues/` with a `Found in: <version>` line (see `docs/agents/issue-tracker.md`).
+Testers report through the community channel. Each report is filed as a GitHub issue with a `Found in: <version>` line (see `docs/agents/issue-tracker.md`).
 
 ## When collaborators join
 

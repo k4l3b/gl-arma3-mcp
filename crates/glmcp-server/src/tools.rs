@@ -101,7 +101,7 @@ fn success(text: impl Into<String>) -> CallToolResult {
 }
 
 /// `work`, unless the caller cancels the tool call first (e.g. Esc in Claude Code): then it is
-/// dropped, which is safe for any `GameClient` request (issue 25). Only for requests that leave
+/// dropped, which is safe for any `GameClient` request (issue #86). Only for requests that leave
 /// nothing running on the Instance: an Exec takes the token itself, to have its script stopped.
 async fn until_cancelled<T>(
     cancel: &CancellationToken,

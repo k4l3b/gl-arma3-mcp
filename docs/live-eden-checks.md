@@ -1,6 +1,6 @@
 # Live Eden checks
 
-Claude can drive a running Arma 3 itself through this project's own MCP server: run SQF with `execute_sqf`, read the RPT with `read_rpt`, and record what it sees. Use it for a ticket's Eden check and for spikes that need the real engine (first used for `.scratch/beta/issues/14-sqf-errors-reported-as-nil.md`). The user keeps the game running; Claude does the rest.
+Claude can drive a running Arma 3 itself through this project's own MCP server: run SQF with `execute_sqf`, read the RPT with `read_rpt`, and record what it sees. Use it for a ticket's Eden check and for spikes that need the real engine (first used for issue #75). The user keeps the game running; Claude does the rest.
 
 ## Setup
 
@@ -11,7 +11,7 @@ Why a copy in `.mcp-live\`: Windows locks a running exe, so registering `target\
 
 ## Dedicated server
 
-For checks on `arma3server_x64.exe` (first used for `.scratch/beta/issues/15-verify-dedicated-server.md`):
+For checks on `arma3server_x64.exe` (first used for issue #76):
 
 1. A second copy of the Mod (e.g. `@glmcp-server`) with its own `glmcp.toml`: defaults (port 9501), `log_dir` set, `rpt_dir` unset so the `-profiles` lookup is exercised. Claude refreshes its `addons\` and `glmcp_x64.dll` after each `.\build.ps1`, never its `glmcp.toml`.
 2. A server config with `BattlEye = 0;`, `persistent = 1;` and a `class Missions` entry for a small mission with one playable unit, so the mission (and the listener) starts with nobody connected.
