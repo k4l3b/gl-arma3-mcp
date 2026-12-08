@@ -742,6 +742,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_protocol_4_mcp_server_is_refused_with_this_sides_protocol() {
+        let (shared, link) = setup(None, None, None);
+        let mut c = connect(&shared, &link);
+        c.send(&Request::Hello { protocol: 4, token: None }).await;
+        match c.recv().await {
+            Some(Response::Error { id: None, message, protocol, product_version }) => {
+                assert!(message.starts_with(PROTOCOL_MISMATCH), "{message}");
+                assert_eq!(protocol, Some(5));
+                assert_eq!(product_version.as_deref(), Some(PRODUCT_VERSION));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(c.recv().await, None);
+    }
+
+    #[tokio::test]
     async fn without_the_script_error_eh_every_session_is_refused() {
         let (shared, link) = setup(None, Some(info(false, true)), None);
         shared.script_error_eh.store(false, Ordering::Relaxed);
