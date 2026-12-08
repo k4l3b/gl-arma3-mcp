@@ -28,6 +28,11 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Why an Exec is refused on a Game client joined to someone else's server (ADR-0003).
 pub const REMOTE_CLIENT_DISABLED: &str = "disabled: client connected to a remote server";
 
+/// Why an Exec is refused while the Instance already holds `MAX_PENDING_EXECS` Pending Execs.
+fn busy() -> String {
+    format!("busy: {MAX_PENDING_EXECS} Execs already pending on this Instance")
+}
+
 /// State shared between the game-thread commands and the network sessions.
 pub struct Shared {
     pub pending: Pending,
@@ -378,8 +383,7 @@ async fn execute(
     // Never queued: the caller waits for, or cancels, its own Pending Execs. Held until this
     // function returns, so every way the Exec ends frees it.
     let Ok(_slot) = shared.exec_slots.try_acquire() else {
-        let busy = format!("busy: {MAX_PENDING_EXECS} Execs already pending on this Instance");
-        return Some(finish(None, Err(busy), false));
+        return Some(finish(None, Err(busy()), false));
     };
 
     let (exec_id, mut rx) = shared.pending.register();
@@ -1310,9 +1314,10 @@ mod tests {
             hello(&mut a, None).await;
             hello(&mut b, None).await;
             let mut ids = Vec::new();
-            for (n, c) in [&mut a, &mut b].into_iter().enumerate() {
+            for (session, c) in [&mut a, &mut b].into_iter().enumerate() {
                 for id in 1..=8 {
-                    let timeout_ms = if (n, id) == (0, 1) { first_timeout_ms } else { 60_000 };
+                    let first = (session, id) == (0, 1);
+                    let timeout_ms = if first { first_timeout_ms } else { 60_000 };
                     c.send(&spawn_exec(id, "sleep 30", timeout_ms)).await;
                     ids.push(nth_exec_id(link, ids.len()).await);
                 }
@@ -1356,6 +1361,7 @@ mod tests {
             let start = Instant::now();
             b.send(&exec(17, "1", 60_000)).await;
             assert_busy(b.recv().await, 17);
+            assert_eq!(busy(), BUSY);
             assert!(start.elapsed() < Duration::from_secs(1), "busy was not immediate");
             assert_eq!(execs_sent(&link), 16, "the busy Exec reached the game");
         }
@@ -1381,7 +1387,8 @@ mod tests {
         #[tokio::test]
         async fn a_timeout_frees_a_slot() {
             let (shared, link) = setup(None, Some(info(false, true)), None);
-            let (mut a, mut b, _ids) = fill(&shared, &link, 300).await;
+            // Long enough that the other 15 are pending before it times out.
+            let (mut a, mut b, _ids) = fill(&shared, &link, 2_000).await;
             match a.recv().await {
                 Some(Response::Exec { id: 1, error: Some(e), .. }) => {
                     assert!(e.starts_with("timeout"), "{e}")
