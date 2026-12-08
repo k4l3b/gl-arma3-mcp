@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Changed
+
+- Protocol version 5: update the Mod and the MCP server together. It adds limits on what a connection may ask of the game, so a misbehaving client can't exhaust Arma's memory or flood the game thread. First of them: the game drops a connection whose opening line is over 16 KiB, before checking its token.
+
 ## 0.1.0-rc.4 - 2026-11-25
 
 ### Added
