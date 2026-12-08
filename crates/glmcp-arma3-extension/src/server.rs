@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use glmcp_protocol::{
-    ExecMode, GameInfo, MAX_HELLO_LINE, PRODUCT_VERSION, PROTOCOL_MISMATCH, PROTOCOL_VERSION,
-    Request, Response, decode_line, encode_line,
+    ExecMode, GameInfo, MAX_HELLO_LINE, MAX_REQUEST_LINE, PRODUCT_VERSION, PROTOCOL_MISMATCH,
+    PROTOCOL_VERSION, Request, Response, check_timeout_ms, decode_line, encode_line,
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -166,8 +166,18 @@ where
     // is spawned, so a `cancel` read right after its Exec always finds it.
     let cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> = Arc::default();
 
-    // Requests are not capped yet: `MAX_REQUEST_LINE` is not enforced on this side.
-    while let Ok(Some(line)) = lines.next_line(usize::MAX).await {
+    loop {
+        let line = match lines.next_line(MAX_REQUEST_LINE).await {
+            Ok(Some(line)) => line,
+            // Unparsed, so it has no id to answer under: closing the Session is the only reply.
+            Err(LineError::TooLong) => {
+                shared.log.event(|| {
+                    format!("session {session} request longer than {MAX_REQUEST_LINE} bytes")
+                });
+                break;
+            }
+            Ok(None) | Err(LineError::Io(_)) => break,
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -350,6 +360,10 @@ async fn execute(
             }
         };
 
+    // For any client that skips the MCP server's own check: refused, never clamped.
+    if let Err(e) = check_timeout_ms(timeout_ms) {
+        return Some(finish(None, Err(e), false));
+    }
     let Some(info) = shared.info() else {
         return Some(finish(None, Err("game not ready".into()), false));
     };
@@ -875,6 +889,59 @@ mod tests {
         assert_eq!(execs.iter().map(|(_, d)| d[4].as_str()).collect::<String>(), code);
     }
 
+    /// A `call` Exec request whose encoded line, without its `\n`, is `len` bytes.
+    fn exec_line_of(id: u64, len: usize) -> String {
+        let overhead = encode_line(&exec(id, "", 1000)).trim_end().len();
+        encode_line(&exec(id, &"x".repeat(len - overhead), 1000))
+    }
+
+    #[tokio::test]
+    async fn a_request_line_at_the_cap_runs() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        let line = exec_line_of(1, MAX_REQUEST_LINE);
+        assert_eq!(line.len(), MAX_REQUEST_LINE + 1);
+        c.writer.write_all(line.as_bytes()).await.unwrap();
+        assert!(matches!(c.recv().await, Some(Response::Exec { id: 1, ok: true, .. })));
+    }
+
+    #[tokio::test]
+    async fn a_request_line_over_the_cap_closes_the_session_and_cancels_its_execs() {
+        let (shared, link, dir) = setup_logged(None, None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        c.send(&spawn_exec(1, "sleep 30", 60_000)).await;
+        let pending = nth_exec_id(&link, 0).await;
+        let line = exec_line_of(2, MAX_REQUEST_LINE + 1);
+        // The Session stops reading at the cap and closes, so the rest may not be taken.
+        let _ = c.writer.write_all(line.as_bytes()).await;
+        assert_eq!(c.recv().await, None);
+        assert!(cancel_sent(&link, &pending, Duration::from_secs(1)).await, "Exec 1 not cancelled");
+        let text = log_text_with(&dir, "session s0 closed").await;
+        assert!(text.contains("session s0 exec 1 (e0) cancelled (session closed) in "), "{text}");
+        assert!(text.contains("session s0 request longer than 1048576 bytes"), "{text}");
+        // Only Exec 1 ever reached the game.
+        let execs = link.sent.lock().unwrap().iter().filter(|(f, _)| f == "exec").count();
+        assert_eq!(execs, 1);
+    }
+
+    #[tokio::test]
+    async fn code_over_100_kb_with_quotes_newlines_and_accents_reaches_the_game_intact() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        let code = "hint \"a\"\nñ;".repeat(10_000);
+        assert!(code.len() > 100_000);
+        c.send(&exec(1, &code, 1000)).await;
+        assert!(matches!(c.recv().await, Some(Response::Exec { id: 1, ok: true, .. })));
+        let sent = link.sent.lock().unwrap();
+        let chunks = sent.iter().filter(|(f, _)| f == "exec").map(|(_, d)| d[4].as_str());
+        assert_eq!(chunks.collect::<String>(), code);
+    }
+
     #[tokio::test]
     async fn exec_timeout_sends_cancel() {
         let (shared, link) = setup(None, Some(info(false, true)), None);
@@ -1060,6 +1127,41 @@ mod tests {
                 assert_eq!((exec_id, ok, error), (None, false, Some("game not ready".into())))
             }
             other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_timeout_ms_out_of_range_fails_the_exec_and_nothing_reaches_the_game() {
+        let (shared, link) = setup(None, Some(info(false, true)), None);
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        for (id, timeout_ms) in [(1, 0), (2, 600_001)] {
+            c.send(&exec(id, "1", timeout_ms)).await;
+            match c.recv().await.unwrap() {
+                Response::Exec { id: got, exec_id, ok, error, .. } => assert_eq!(
+                    (got, exec_id, ok, error.as_deref()),
+                    (id, None, false, Some("timeout_ms must be between 1 and 600000"))
+                ),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert!(link.sent.lock().unwrap().is_empty(), "something reached the game");
+    }
+
+    #[tokio::test]
+    async fn a_timeout_ms_at_either_end_of_the_range_runs() {
+        let (shared, link) =
+            setup(None, Some(info(false, true)), Some(Box::new(|_| Some("ok".into()))));
+        let mut c = connect(&shared, &link);
+        hello(&mut c, None).await;
+        for (id, timeout_ms) in [(1, 1), (2, 600_000)] {
+            c.send(&exec(id, "1", timeout_ms)).await;
+            match c.recv().await.unwrap() {
+                Response::Exec { id: got, ok, error, .. } => {
+                    assert_eq!((got, ok, error), (id, true, None));
+                }
+                other => panic!("unexpected {other:?}"),
+            }
         }
     }
 

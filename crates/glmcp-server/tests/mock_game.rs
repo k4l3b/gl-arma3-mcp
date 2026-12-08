@@ -435,6 +435,93 @@ async fn silent_game_times_out() {
     task.abort();
 }
 
+/// A handler that answers with the code it got, and counts the Execs that reached the game.
+fn echo_counting() -> (Handler, Arc<AtomicUsize>) {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = seen.clone();
+    let handler: Handler = Arc::new(move |code| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        (true, code.to_string())
+    });
+    (handler, seen)
+}
+
+/// Code whose Exec request (id 1, `call`, 1000 ms) encodes to `len` bytes before its `\n`.
+fn code_encoding_to(len: usize) -> String {
+    let req = |code: &str| Request::Exec {
+        id: 1,
+        code: code.into(),
+        mode: ExecMode::Call,
+        timeout_ms: 1000,
+    };
+    let overhead = encode_line(&req("")).trim_end().len();
+    let code = "x".repeat(len - overhead);
+    assert_eq!(encode_line(&req(&code)).len(), len + 1);
+    code
+}
+
+#[tokio::test]
+async fn an_exec_encoded_at_the_request_cap_runs() {
+    let (handler, seen) = echo_counting();
+    let game = MockGame::start(0, None, handler).await;
+    let c = client(game.port);
+    let code = code_encoding_to(1_048_576);
+    let reply = c.exec(code.clone(), ExecMode::Call, 1000, &CancellationToken::new()).await;
+    assert_eq!(reply.unwrap().result, Some(code));
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn an_exec_one_byte_over_the_request_cap_is_refused_and_nothing_is_sent() {
+    let (handler, seen) = echo_counting();
+    let game = MockGame::start(0, None, handler).await;
+    let c = client(game.port);
+    let code = code_encoding_to(1_048_577);
+    let r = c.exec(code, ExecMode::Call, 1000, &CancellationToken::new()).await;
+    assert_eq!(
+        r,
+        Err(ClientError::Invalid("code too large: 1048577 bytes encoded, limit 1048576".into()))
+    );
+    // The game is still reachable and saw no Exec.
+    assert_eq!(c.info().await.unwrap(), Some(game_info()));
+    assert_eq!(seen.load(Ordering::SeqCst), 0);
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn code_over_100_kb_with_quotes_newlines_and_accents_round_trips_intact() {
+    let (handler, _) = echo_counting();
+    let game = MockGame::start(0, None, handler).await;
+    let code = "hint \"a\"\nñ;".repeat(10_000);
+    assert!(code.len() > 100_000);
+    let reply = client(game.port)
+        .exec(code.clone(), ExecMode::Call, 1000, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(reply.result, Some(code));
+    game.stop().await;
+}
+
+#[tokio::test]
+async fn a_timeout_ms_out_of_range_is_refused_and_nothing_is_sent() {
+    let (handler, seen) = echo_counting();
+    let game = MockGame::start(0, None, handler).await;
+    let c = client(game.port);
+    for timeout_ms in [0, 600_001] {
+        let r = c.exec("1".into(), ExecMode::Call, timeout_ms, &CancellationToken::new()).await;
+        let expected = ClientError::Invalid("timeout_ms must be between 1 and 600000".into());
+        assert_eq!(r, Err(expected), "timeout_ms {timeout_ms}");
+    }
+    assert_eq!(seen.load(Ordering::SeqCst), 0);
+    for timeout_ms in [1, 600_000] {
+        let r = c.exec("1".into(), ExecMode::Call, timeout_ms, &CancellationToken::new()).await;
+        assert!(r.unwrap().ok, "timeout_ms {timeout_ms}");
+    }
+    assert_eq!(seen.load(Ordering::SeqCst), 2);
+    game.stop().await;
+}
+
 mod tools {
     use super::*;
     use glmcp_server::tools::{ArmaServer, ExecuteSqfParams, InstanceParams, ReadRptParams};
@@ -533,6 +620,27 @@ mod tools {
         assert_eq!(r.is_error, Some(true));
         assert_eq!(text(&r), "unclosed /* comment at line 2");
         assert_eq!(sent.load(Ordering::SeqCst), 0);
+        game.stop().await;
+    }
+
+    #[tokio::test]
+    async fn execute_sqf_tool_fails_oversize_code_and_a_bad_timeout_with_the_bare_reason() {
+        let (handler, seen) = echo_counting();
+        let game = MockGame::start(0, None, handler).await;
+        let s = server(game.port);
+        let r = s
+            .execute_sqf(params(&"x".repeat(1_048_576), None), CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(r.is_error, Some(true));
+        let t = text(&r);
+        assert!(t.starts_with("code too large: ") && t.ends_with(" limit 1048576"), "{t}");
+        let mut p = params("1", None);
+        p.0.timeout_ms = Some(0);
+        let r = s.execute_sqf(p, CancellationToken::new()).await.unwrap();
+        assert_eq!(r.is_error, Some(true));
+        assert_eq!(text(&r), "timeout_ms must be between 1 and 600000");
+        assert_eq!(seen.load(Ordering::SeqCst), 0);
         game.stop().await;
     }
 
