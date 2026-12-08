@@ -14,6 +14,14 @@ The five default triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, 
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Working a ticket
+
+The vendored skills stay as installed (`skills-lock.json`); these rules add this repo's workflow around them.
+
+- **Branch first.** Before changing anything on `main`, create and switch to a work branch named by `docs/releasing.md`, "Branches" (e.g. `feat/123-exec-timeout` for issue #123). With no ticket to name it from, propose a `<type>/<slug>` and confirm it with the user.
+- **Commit before review.** Commit the work before calling `/code-review`, noting the commit you started from, and pass that commit as the fixed point: the review diffs committed work only. Commit any fixes it leads to separately. This overrides `/implement`'s order (review, then commit).
+- **Record the work.** After `/implement`, comment on the ticket as in `docs/agents/issue-tracker.md`, "Closing work", ending with its `Pending:` line. Don't close it: `/implement-finish` closes it once the branch lands.
+
 ## Project docs
 
 - `docs/scope.md`: goals, non-goals and anti-goals. Read before proposing a new feature.
