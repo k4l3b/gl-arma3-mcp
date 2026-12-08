@@ -1693,7 +1693,7 @@ mod tests {
             }
         }
 
-        /// The `exec` filter (ticket 04).
+        /// The `exec` filter (issue #95).
         mod exec_filter {
             use super::*;
 
