@@ -184,8 +184,20 @@ fn client(port: u16) -> GameClient {
     })
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+/// A port nothing listens on, held as long as this lives. The socket is bound but never listens:
+/// connects to it are refused, and no other socket can take the port meanwhile (#117).
+struct ClosedPort(tokio::net::TcpSocket);
+
+impl ClosedPort {
+    fn new() -> Self {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        Self(socket)
+    }
+
+    fn port(&self) -> u16 {
+        self.0.local_addr().unwrap().port()
+    }
 }
 
 #[tokio::test]
@@ -210,11 +222,10 @@ async fn info_against_mock() {
 
 #[tokio::test]
 async fn not_connected_when_no_server() {
-    let c = client(free_port());
-    assert!(matches!(
-        c.exec("1".into(), ExecMode::Call, 1000, &CancellationToken::new()).await,
-        Err(ClientError::NotConnected(_))
-    ));
+    let closed = ClosedPort::new();
+    let c = client(closed.port());
+    let r = c.exec("1".into(), ExecMode::Call, 1000, &CancellationToken::new()).await;
+    assert!(matches!(r, Err(ClientError::NotConnected(_))), "{r:?}");
     assert!(!c.is_connected().await);
 }
 
@@ -676,22 +687,24 @@ mod tools {
 
     #[tokio::test]
     async fn execute_sqf_tool_not_connected_is_error() {
-        let r = server(free_port())
+        let closed = ClosedPort::new();
+        let r = server(closed.port())
             .execute_sqf(params("1", None), CancellationToken::new())
             .await
             .unwrap();
-        assert_eq!(r.is_error, Some(true));
+        assert_eq!(r.is_error, Some(true), "{}", text(&r));
         assert!(text(&r).contains("not connected"), "{}", text(&r));
     }
 
     #[tokio::test]
     async fn unknown_instance_lists_valid_ones() {
-        let r = server(free_port())
+        let closed = ClosedPort::new();
+        let r = server(closed.port())
             .execute_sqf(params("1", Some("nope")), CancellationToken::new())
             .await
             .unwrap();
-        assert_eq!(r.is_error, Some(true));
-        assert!(text(&r).contains("local"));
+        assert_eq!(r.is_error, Some(true), "{}", text(&r));
+        assert!(text(&r).contains("local"), "{}", text(&r));
     }
 
     fn rpt_params(pattern: Option<&str>, lines: Option<u32>) -> Parameters<ReadRptParams> {
