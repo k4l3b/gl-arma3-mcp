@@ -196,7 +196,7 @@ Every Release and Release candidate is signed with its own key, which ships in `
 - To admit it, copy the `.bikey` from `@glmcp\keys\` into the server's `keys\` folder.
 - Every Release, Release candidates included, has a different key. On an update, copy the new key; remove an old one to refuse players still on that version.
 - A Dedicated server that loads the Mod with `-serverMod` needs no key: signature checks apply only to what players load.
-- The key covers the Mod's PBO only, not the Extension (`glmcp_x64.dll`).
+- The key covers the Addon only, not the Extension (`glmcp_x64.dll`).
 
 ## Troubleshooting
 
