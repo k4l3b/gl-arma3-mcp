@@ -65,9 +65,20 @@ fn info() -> GameInfo {
     }
 }
 
-/// A port nothing listens on.
-fn closed_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+/// A port nothing listens on, held as long as this lives. The socket is bound but never listens:
+/// connects to it are refused, and no other socket can take the port meanwhile (#117).
+struct ClosedPort(tokio::net::TcpSocket);
+
+impl ClosedPort {
+    fn new() -> Self {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        Self(socket)
+    }
+
+    fn port(&self) -> u16 {
+        self.0.local_addr().unwrap().port()
+    }
 }
 
 fn tool_call(id: u32, name: &str, args: serde_json::Value) -> String {
@@ -82,12 +93,14 @@ fn tool_call(id: u32, name: &str, args: serde_json::Value) -> String {
 /// every stdout line once the process exits.
 fn run_session(cwd: &Path, extra: &[&str]) -> Vec<String> {
     let local = fake_instance();
+    // Held until the child exits, so the `down` Instance never reaches a listener.
+    let down = ClosedPort::new();
     let mut child = Command::new(env!("CARGO_BIN_EXE_glmcp-arma3-server"))
         .current_dir(cwd)
         .arg("--instance")
         .arg(format!("local=127.0.0.1:{local},token={TOKEN}"))
         .arg("--instance")
-        .arg(format!("down=127.0.0.1:{}", closed_port()))
+        .arg(format!("down=127.0.0.1:{}", down.port()))
         .args(extra)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
