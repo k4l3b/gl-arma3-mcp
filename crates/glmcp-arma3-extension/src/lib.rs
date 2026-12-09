@@ -400,7 +400,8 @@ mod tests {
         assert_eq!(out, "ok");
     }
 
-    /// The port a `listening:<port>[;...]` reply carries; panics with the reply otherwise.
+    /// The port a `listening:<port>[;...]` reply carries; panics with the reply otherwise, so
+    /// it doubles as the check that `ready` is listening.
     fn listening_port(reply: &str) -> u16 {
         reply
             .strip_prefix("listening:")
@@ -458,8 +459,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         let files = log_files(&dir.path().join("logs"));
         assert_eq!(files.len(), 1, "{files:?}");
         let name = files[0].file_name().unwrap().to_str().unwrap();
@@ -485,10 +485,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
+        listening_port(&ready(&ext, false, true));
         let text = log_text_with(&dir.path().join("logs"), "context changed");
         // First activation and the restart both describe the context.
         assert_eq!(text.matches("mission=mission world=Altis").count(), 2, "{text}");
@@ -500,8 +498,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("secret data")];
         assert!(ext.call("result", Some(args)).0.starts_with("error:"));
         let text = log_text_with(&dir.path().join("logs"), "rejected");
@@ -516,8 +513,7 @@ mod tests {
         let toml_line = format!("log_dir = '{}'", logs.path().display());
         write_config_with(dir.path(), &toml_line);
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         assert_eq!(log_files(logs.path()).len(), 1);
     }
 
@@ -526,8 +522,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         std::thread::sleep(std::time::Duration::from_millis(100));
         let names: Vec<_> =
             std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
@@ -729,8 +724,7 @@ mod tests {
         let port = listening_port(&ready(&ext, false, true));
         let mut reader = start_exec(port, 10_000);
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        assert_eq!(ready(&ext, false, true), format!("listening:{port}"));
         assert_eq!(exec_error(&mut reader).as_deref(), Some("context changed"));
     }
 
@@ -758,8 +752,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("x")];
         let out = ext.call("result", Some(args)).0;
         assert!(out.starts_with("error:"), "{out}");
@@ -770,8 +763,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
         let out = ext.call("script_error", Some(vec![q("e999"), q("x")])).0;
         assert!(out.starts_with("error:unknown execution id e999"), "{out}");
     }
@@ -814,8 +806,7 @@ mod tests {
         write_config_with(dir.path(), "log_dir = \"logs\"");
         let bridge = Bridge::new(Some(dir.path().into()));
         let ext = build_extension_from(bridge.clone()).testing();
-        let r = ready(&ext, false, true);
-        assert!(r.starts_with("listening:"), "{r}");
+        listening_port(&ready(&ext, false, true));
 
         let boom = || -> String { panic!("boom") };
         assert_eq!(guarded(Some(&bridge), "result", Replies::Error, boom), "error:panic:boom");
