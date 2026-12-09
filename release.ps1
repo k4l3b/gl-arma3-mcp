@@ -206,6 +206,43 @@ $hemtt = Replace-Once $hemtt '(?m)^minor = \d+' "minor = $($ver.Minor)" 'minor i
 $hemtt = Replace-Once $hemtt '(?m)^patch = \d+' "patch = $($ver.Patch)" 'patch in .hemtt/project.toml'
 $changelog = Update-Changelog (Read-Text 'CHANGELOG.md') $ver (Get-Date -Format 'yyyy-MM-dd')
 
+# Signing (ADR-0012): HEMTT names the key "<authority>_<major.minor.patch.build>", the authority
+# being [signing] authority or the prefix. A final keeps the prefix; a Release candidate gets
+# "glmcp_rc<N>" for the build only, so its key name differs from the final's and from other RCs'.
+if ($hemtt -match '(?m)^\s*\[signing\]') { Fail '.hemtt/project.toml has a [signing] section: release.ps1 sets the signing authority itself (ADR-0012)' }
+if ($hemtt -notmatch '(?m)^build = (\d+)') { Fail 'no build in .hemtt/project.toml' }
+$hemttBuild = $Matches[1]
+$authorityBase = if ($ver.IsFinal) { 'glmcp' } else { "glmcp_rc$($ver.Rc)" }
+$authority = "${authorityBase}_$($ver.Major).$($ver.Minor).$($ver.Patch).$hemttBuild"
+$hemttSigning = if ($ver.IsFinal) { $hemtt } else {
+    $nl = if ($hemtt.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $hemtt.TrimEnd() + "$nl$nl[signing]${nl}authority = `"$authorityBase`"$nl"
+}
+
+# Returns why the signed mod in $dir is not exactly one key named $authority with a verified
+# signature for every PBO, and no private key; $null when it is.
+function Test-SignedMod([string]$dir, [string]$authority) {
+    # Runs hemtt (a native tool): under the caller's 'Stop', PowerShell 5.1 would turn its stderr into errors.
+    $ErrorActionPreference = 'Continue'
+    $private = @(Get-ChildItem -Recurse -File $dir | Where-Object { $_.Extension -in '.biprivatekey', '.hemttprivatekey' })
+    if ($private) { return "a private key is in the output: $($private.Name -join ', ')" }
+    $keys = @(Get-ChildItem -File (Join-Path $dir 'keys') -ErrorAction SilentlyContinue)
+    if ($keys.Count -ne 1 -or $keys[0].Name -ne "$authority.bikey") {
+        return "keys/ must hold exactly $authority.bikey, found: $(if ($keys) { $keys.Name -join ', ' } else { 'nothing' })"
+    }
+    $pbos = @(Get-ChildItem -File (Join-Path $dir 'addons') -Filter '*.pbo')
+    if (-not $pbos) { return 'no PBO in addons/' }
+    $signs = @(Get-ChildItem -File (Join-Path $dir 'addons') -Filter '*.bisign')
+    foreach ($pbo in $pbos) {
+        $sign = "$($pbo.Name).$authority.bisign"
+        if (-not ($signs | Where-Object { $_.Name -eq $sign })) { return "addons/$sign is missing" }
+        & hemtt utils verify $pbo.FullName $keys[0].FullName *> $null
+        if ($LASTEXITCODE -ne 0) { return "hemtt utils verify failed for addons/$($pbo.Name) with $authority.bikey" }
+    }
+    if ($signs.Count -ne $pbos.Count) { return "addons/ holds other signatures: $($signs.Name -join ', ')" }
+    $null
+}
+
 # --- edit, build, zip -----------------------------------------------------
 
 $edited = @('Cargo.toml', 'Cargo.lock', '.hemtt/project.toml', 'CHANGELOG.md')
@@ -231,16 +268,35 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail 'cargo clean of the workspace crates failed' }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { Fail 'build.ps1 failed' }
+
+    Write-Host "== signed mod ($authority)" -ForegroundColor Cyan
+    # hemtt release runs the same build as hemtt build (SQF linter, z\glmcp prefix), then signs it
+    # with a new key it never saves. It owns .hemttout/release/ and empties it on every run, so it
+    # runs before this script writes the notices and the zip there; we empty it ourselves too, so
+    # nothing from an earlier run can end up in the mod.
+    $outDir = Join-Path $PSScriptRoot '.hemttout\release'
+    if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
+    try {
+        Write-Text '.hemtt/project.toml' $hemttSigning
+        hemtt release --no-archive
+        if ($LASTEXITCODE -ne 0) { Fail 'hemtt release failed' }
+    } finally {
+        # The RC authority exists only for this build: the release commit never holds it.
+        Write-Text '.hemtt/project.toml' $hemtt
+    }
+    $why = Test-SignedMod $outDir $authority
+    if ($why) { Fail "signed mod: $why" }
+    # HEMTT's mod is everything in its folder now; the notices and the zip join it below.
+    $modItems = @(Get-ChildItem $outDir)
+
     # Every binary that ships must carry this version in its version resource.
-    foreach ($bin in 'target\release\glmcp-arma3-server.exe', '.hemttout\build\glmcp_x64.dll') {
+    foreach ($bin in 'target\release\glmcp-arma3-server.exe', '.hemttout\release\glmcp_x64.dll') {
         $found = (Get-Item (Join-Path $PSScriptRoot $bin)).VersionInfo.ProductVersion
         if ($found -ne $ver.Text) { Fail "$bin reports version '$found', not '$($ver.Text)': stale build" }
     }
 
     Write-Host '== third-party notices' -ForegroundColor Cyan
     # The DLL and the exe statically link crates whose licences must travel with them (ADR-0010).
-    $outDir = Join-Path $PSScriptRoot '.hemttout\release'
-    New-Item -ItemType Directory -Force $outDir | Out-Null
     $notices = Join-Path $outDir 'THIRD-PARTY-NOTICES.md'
     cargo about generate about.hbs -o $notices
     if ($LASTEXITCODE -ne 0) { Fail 'cargo about generate failed' }
@@ -254,18 +310,23 @@ try {
     $zip = Join-Path $outDir "$baseName.zip"
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    New-Item -ItemType Directory -Force (Join-Path $stage '@glmcp') | Out-Null
-    Copy-Item -Recurse (Join-Path $PSScriptRoot '.hemttout\build\*') (Join-Path $stage '@glmcp')
+    $mod = Join-Path $stage '@glmcp'
+    New-Item -ItemType Directory -Force $mod | Out-Null
+    $modItems | ForEach-Object { Copy-Item -Recurse $_.FullName $mod }
     Copy-Item (Join-Path $PSScriptRoot 'target\release\glmcp-arma3-server.exe') $stage
-    # The user guide build.ps1 put in the mod; the repo README is for contributors.
+    # The user guide build.ps1 put in its unsigned mod; the repo README is for contributors.
     Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $stage
+    Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $mod
     Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $stage
     Copy-Item $notices $stage
     Copy-Item $notices (Join-Path $stage '@glmcp')
     # Already rewritten above for this version: the whole history, read offline.
     $changelogFile = Join-Path $PSScriptRoot 'CHANGELOG.md'
     Copy-Item $changelogFile $stage
-    Copy-Item $changelogFile (Join-Path $stage '@glmcp')
+    Copy-Item $changelogFile $mod
+    # The key and signatures must reach the zip exactly as checked, with no private key.
+    $why = Test-SignedMod $mod $authority
+    if ($why) { Fail "staged @glmcp: $why" }
     # ZipFile.CreateFromDirectory on .NET Framework writes '\' separators; zip entries need '/'.
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)

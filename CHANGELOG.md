@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Added
+
+- Releases are signed: `@glmcp\keys\` holds a key for servers that check signatures, and the PBO its signature. Each Release has its own key, named after its version: `glmcp_<x.y.z>.0.bikey` for a final, `glmcp_rc<N>_<x.y.z>.0.bikey` for a Release candidate. What a server admin does with it: the user guide's "For server admins: signature checks".
+
 ### Changed
 
 - Protocol version 5: update the Mod and the MCP server together. It adds limits on what a connection may ask of the game. First of them: the game drops a connection whose opening line is over 16 KiB, before checking its token, so whoever reaches the port can't make Arma hold an endless line in memory. A `token` must now stay under about 16000 characters.
