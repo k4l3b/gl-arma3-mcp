@@ -188,6 +188,16 @@ Step by step, from installing the SSH server to logging in with a key and checki
 
 For several games with different tokens, use one variable each (e.g. `GLMCP_TOKEN_SERVER`). A plain `token=<secret>` is fine for a quick test on your own PC.
 
+### For server admins: signature checks
+
+Every Release and Release candidate is signed with its own key, which ships in `@glmcp\keys\`. The key file is named after the version: `glmcp_0.2.0.0.bikey` for 0.2.0, `glmcp_rc1_0.2.0.0.bikey` for 0.2.0-rc.1.
+
+- The key matters only on a server that runs with BattlEye off and checks signatures (`verifySignatures = 2;` in `server.cfg`), when players join with `@glmcp` loaded. A player with `@glmcp` loaded can't join a BattlEye server at all (see [BattlEye](#kicked-by-battleye-or-the-extension-doesnt-load)).
+- To admit it, copy the `.bikey` from `@glmcp\keys\` into the server's `keys\` folder.
+- Every Release, Release candidates included, has a different key. On an update, copy the new key; remove an old one to refuse players still on that version.
+- A Dedicated server that loads the Mod with `-serverMod` needs no key: signature checks apply only to what players load.
+- The key covers the Mod's PBO only, not the Extension (`glmcp_x64.dll`).
+
 ## Troubleshooting
 
 ### No `[GLMCP] ready` line in the RPT
