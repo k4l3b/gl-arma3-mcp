@@ -66,8 +66,25 @@ impl MockGame {
         script_errors: Vec<String>,
         lingering_throw: Option<String>,
     ) -> MockGame {
-        let info = GameInfo { lingering_throw: lingering_throw.clone(), ..game_info() };
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        Self::serve(listener, reject, handler, script_errors, lingering_throw)
+    }
+
+    /// Starts again on the port `stop()` held, listening on that same socket: the port is
+    /// never free between the two runs.
+    pub async fn restart(closed: ClosedPort, handler: Handler) -> MockGame {
+        let listener = closed.0.listen(1024).unwrap();
+        Self::serve(listener, None, handler, vec![], None)
+    }
+
+    fn serve(
+        listener: TcpListener,
+        reject: Option<Response>,
+        handler: Handler,
+        script_errors: Vec<String>,
+        lingering_throw: Option<String>,
+    ) -> MockGame {
+        let info = GameInfo { lingering_throw: lingering_throw.clone(), ..game_info() };
         let port = listener.local_addr().unwrap().port();
         let task = tokio::spawn(async move {
             loop {
@@ -113,9 +130,13 @@ impl MockGame {
         MockGame { port, task }
     }
 
-    pub async fn stop(self) {
+    /// Stops serving and closes the listener, then holds the port again at once as a
+    /// `ClosedPort`: connects are refused until `restart`, and no other test's socket can take
+    /// the port meanwhile (#117). Dropping the result frees the port.
+    pub async fn stop(self) -> ClosedPort {
         self.task.abort();
         let _ = self.task.await;
+        ClosedPort::at(self.port)
     }
 }
 
@@ -186,12 +207,19 @@ fn client(port: u16) -> GameClient {
 
 /// A port nothing listens on, held as long as this lives. The socket is bound but never listens:
 /// connects to it are refused, and no other socket can take the port meanwhile (#117).
-struct ClosedPort(tokio::net::TcpSocket);
+pub struct ClosedPort(tokio::net::TcpSocket);
 
 impl ClosedPort {
     fn new() -> Self {
+        Self::at(0)
+    }
+
+    /// Holds `port`, or a free one for 0. Panics if another socket holds it.
+    fn at(port: u16) -> Self {
         let socket = tokio::net::TcpSocket::new_v4().unwrap();
-        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        socket
+            .bind(([127, 0, 0, 1], port).into())
+            .unwrap_or_else(|e| panic!("cannot hold port {port}: {e}"));
         Self(socket)
     }
 
@@ -232,8 +260,7 @@ async fn not_connected_when_no_server() {
 #[tokio::test]
 async fn reconnects_after_restart() {
     let game = MockGame::start(0, None, answer("first")).await;
-    let port = game.port;
-    let c = client(port);
+    let c = client(game.port);
     assert_eq!(
         c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new())
             .await
@@ -243,13 +270,11 @@ async fn reconnects_after_restart() {
         Some("first")
     );
 
-    game.stop().await;
-    assert!(matches!(
-        c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await,
-        Err(ClientError::NotConnected(_))
-    ));
+    let closed = game.stop().await;
+    let r = c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await;
+    assert!(matches!(r, Err(ClientError::NotConnected(_))), "{r:?}");
 
-    let game = MockGame::start(port, None, answer("second")).await;
+    let game = MockGame::restart(closed, answer("second")).await;
     assert_eq!(
         c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new())
             .await
@@ -266,21 +291,17 @@ async fn reconnects_after_restart() {
 #[tokio::test]
 async fn first_call_after_restart_succeeds() {
     let game = MockGame::start(0, None, answer("first")).await;
-    let port = game.port;
-    let c = client(port);
+    let c = client(game.port);
     c.info().await.unwrap();
 
-    game.stop().await;
-    let game = MockGame::start(port, None, answer("second")).await;
+    let game = MockGame::restart(game.stop().await, answer("second")).await;
     let reply = c.exec("x".into(), ExecMode::Call, 1000, &CancellationToken::new()).await.unwrap();
     assert_eq!(reply.result.as_deref(), Some("second"));
 
-    game.stop().await;
-    let game = MockGame::start(port, None, answer("")).await;
+    let game = MockGame::restart(game.stop().await, answer("")).await;
     assert_eq!(c.info().await.unwrap(), Some(game_info()));
 
-    game.stop().await;
-    let game = MockGame::start(port, None, answer("")).await;
+    let game = MockGame::restart(game.stop().await, answer("")).await;
     assert_eq!(c.read_rpt(None, None, None).await.unwrap().file, RPT_FILE);
     game.stop().await;
 }
