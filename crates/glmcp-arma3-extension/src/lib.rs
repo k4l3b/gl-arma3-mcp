@@ -400,18 +400,24 @@ mod tests {
         assert_eq!(out, "ok");
     }
 
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    /// The port a `listening:<port>[;...]` reply carries; panics with the reply otherwise.
+    fn listening_port(reply: &str) -> u16 {
+        reply
+            .strip_prefix("listening:")
+            .and_then(|r| r.split(';').next())
+            .and_then(|p| p.parse().ok())
+            .unwrap_or_else(|| panic!("not a listening reply: {reply}"))
     }
 
-    fn write_config(dir: &Path, port: u16) {
-        std::fs::write(dir.join(config::CONFIG_FILE_NAME), format!("client_port = {port}\n"))
-            .unwrap();
+    /// A config with `client_port = 0`: `ready` binds an ephemeral port and replies with it,
+    /// so no test picks a port that another socket can take first (#112).
+    fn write_config(dir: &Path) {
+        write_config_with(dir, "");
     }
 
-    fn write_config_with(dir: &Path, port: u16, extra: &str) {
+    fn write_config_with(dir: &Path, extra: &str) {
         let toml = format!(
-            "client_port = {port}
+            "client_port = 0
 {extra}
 "
         );
@@ -450,9 +456,10 @@ mod tests {
     #[test]
     fn ready_with_log_dir_creates_log_file_next_to_config() {
         let dir = tempfile::tempdir().unwrap();
-        write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         let files = log_files(&dir.path().join("logs"));
         assert_eq!(files.len(), 1, "{files:?}");
         let name = files[0].file_name().unwrap().to_str().unwrap();
@@ -476,10 +483,12 @@ mod tests {
     #[test]
     fn repeat_ready_logs_context_change_in_same_file() {
         let dir = tempfile::tempdir().unwrap();
-        write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         let text = log_text_with(&dir.path().join("logs"), "context changed");
         // First activation and the restart both describe the context.
         assert_eq!(text.matches("mission=mission world=Altis").count(), 2, "{text}");
@@ -489,9 +498,10 @@ mod tests {
     #[test]
     fn rejected_result_is_logged() {
         let dir = tempfile::tempdir().unwrap();
-        write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("secret data")];
         assert!(ext.call("result", Some(args)).0.starts_with("error:"));
         let text = log_text_with(&dir.path().join("logs"), "rejected");
@@ -504,18 +514,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let logs = tempfile::tempdir().unwrap();
         let toml_line = format!("log_dir = '{}'", logs.path().display());
-        write_config_with(dir.path(), free_port(), &toml_line);
+        write_config_with(dir.path(), &toml_line);
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         assert_eq!(log_files(logs.path()).len(), 1);
     }
 
     #[test]
     fn ready_without_log_dir_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        write_config(dir.path(), free_port());
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         std::thread::sleep(std::time::Duration::from_millis(100));
         let names: Vec<_> =
             std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
@@ -525,12 +537,12 @@ mod tests {
     #[test]
     fn ready_with_unusable_log_dir_still_listens_and_reports() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
         // A plain file where the log directory should be: it cannot be created.
         std::fs::write(dir.path().join("logs"), "").unwrap();
-        write_config_with(dir.path(), port, "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
         let out = ready(&ext, false, true);
+        let port = listening_port(&out);
         assert!(out.starts_with(&format!("listening:{port};log-error:")), "{out}");
         std::net::TcpStream::connect(("127.0.0.1", port)).expect("bridge still listens");
     }
@@ -538,11 +550,11 @@ mod tests {
     #[test]
     fn ready_reports_addon_drift_and_still_listens() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config_with(dir.path(), port, "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let ext = build_extension(Some(dir.path().into())).testing();
         addon(&ext, "0.0.1.0", true);
         let out = ext.call("ready", Some(ready_args(false, true))).0;
+        let port = listening_port(&out);
         assert_eq!(
             out,
             format!(
@@ -557,10 +569,10 @@ mod tests {
     #[test]
     fn ready_from_an_addon_that_reports_nothing_is_drift() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
         let out = ext.call("ready", Some(ready_args(false, true))).0;
+        let port = listening_port(&out);
         assert!(out.starts_with(&format!("listening:{port};addon-mismatch:")), "{out}");
         assert!(out.contains("reports no version"), "{out}");
         assert!(!out.contains("game-too-old"), "{out}");
@@ -569,11 +581,11 @@ mod tests {
     #[test]
     fn ready_without_the_script_error_eh_refuses_sessions() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
         addon(&ext, &format!("{PRODUCT_VERSION}.0"), false);
         let out = ext.call("ready", Some(ready_args(false, true))).0;
+        let port = listening_port(&out);
         assert_eq!(out, format!("listening:{port};game-too-old"));
 
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -619,11 +631,12 @@ mod tests {
     #[test]
     fn ready_twice_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
+        let first = ready(&ext, false, true);
+        let port = listening_port(&first);
         let expected = format!("listening:{port}");
-        assert_eq!(ready(&ext, false, true), expected);
+        assert_eq!(first, expected);
         assert_eq!(ready(&ext, false, true), expected);
 
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -662,17 +675,17 @@ mod tests {
     #[test]
     fn a_lingering_throw_survives_a_context_change_until_a_canary_clears_it() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
         assert_eq!(ext.call("lingering_throw", Some(vec![q("x")])).0, "error:not listening");
-        ready(&ext, false, true);
+        let port = listening_port(&ready(&ext, false, true));
         assert_eq!(hello_info(port).lingering_throw, None);
 
         assert_eq!(ext.call("lingering_throw", Some(vec![q("\"LT\" ñ")])).0, "ok");
         assert_eq!(hello_info(port).lingering_throw.as_deref(), Some("\"LT\" ñ"));
         // Preview -> Eden kept it (spike e26-e29).
-        ready(&ext, false, true);
+        let r = ready(&ext, false, true);
+        assert_eq!(r, format!("listening:{port}"));
         assert_eq!(hello_info(port).lingering_throw.as_deref(), Some("\"LT\" ñ"));
 
         assert_eq!(ext.call("lingering_throw", Some(vec![q("")])).0, "ok");
@@ -711,23 +724,22 @@ mod tests {
     fn repeat_ready_with_same_context_fails_pending() {
         // A mission restart reports the same mission/world/is_3den: still a new context.
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let port = listening_port(&ready(&ext, false, true));
         let mut reader = start_exec(port, 10_000);
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         assert_eq!(exec_error(&mut reader).as_deref(), Some("context changed"));
     }
 
     #[test]
     fn ready_remote_client_after_listening_disables_exec() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let port = listening_port(&ready(&ext, false, true));
         assert_eq!(ready(&ext, true, false), "inactive:remote-client");
         let mut reader = start_exec(port, 10_000);
         assert!(exec_error(&mut reader).unwrap().starts_with("disabled: "));
@@ -736,7 +748,7 @@ mod tests {
     #[test]
     fn ready_remote_client_inactive() {
         let dir = tempfile::tempdir().unwrap();
-        write_config(dir.path(), free_port());
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
         assert_eq!(ready(&ext, true, false), "inactive:remote-client");
     }
@@ -744,9 +756,10 @@ mod tests {
     #[test]
     fn result_unknown_id() {
         let dir = tempfile::tempdir().unwrap();
-        write_config(dir.path(), free_port());
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         let args = vec![q("e999"), "true".into(), "0".into(), "1".into(), q("x")];
         let out = ext.call("result", Some(args)).0;
         assert!(out.starts_with("error:"), "{out}");
@@ -755,9 +768,10 @@ mod tests {
     #[test]
     fn script_error_unknown_id() {
         let dir = tempfile::tempdir().unwrap();
-        write_config(dir.path(), free_port());
+        write_config(dir.path());
         let ext = build_extension(Some(dir.path().into())).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
         let out = ext.call("script_error", Some(vec![q("e999"), q("x")])).0;
         assert!(out.starts_with("error:unknown execution id e999"), "{out}");
     }
@@ -772,11 +786,10 @@ mod tests {
     #[test]
     fn commands_keep_replying_after_every_shared_lock_is_poisoned() {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
-        write_config(dir.path(), port);
+        write_config(dir.path());
         let bridge = Bridge::new(Some(dir.path().into()));
         let ext = build_extension_from(bridge.clone()).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let port = listening_port(&ready(&ext, false, true));
         let shared = guard::lock(&bridge.active).as_ref().unwrap().shared.clone();
         guard::poison_mutex(&bridge.addon);
         guard::poison_mutex(&bridge.active);
@@ -798,10 +811,11 @@ mod tests {
     #[test]
     fn a_panic_in_a_command_becomes_an_error_reply_and_is_logged() {
         let dir = tempfile::tempdir().unwrap();
-        write_config_with(dir.path(), free_port(), "log_dir = \"logs\"");
+        write_config_with(dir.path(), "log_dir = \"logs\"");
         let bridge = Bridge::new(Some(dir.path().into()));
         let ext = build_extension_from(bridge.clone()).testing();
-        assert!(ready(&ext, false, true).starts_with("listening:"));
+        let r = ready(&ext, false, true);
+        assert!(r.starts_with("listening:"), "{r}");
 
         let boom = || -> String { panic!("boom") };
         assert_eq!(guarded(Some(&bridge), "result", Replies::Error, boom), "error:panic:boom");
