@@ -214,17 +214,17 @@ if ($hemtt -notmatch '(?m)^build = (\d+)') { Fail 'no build in .hemtt/project.to
 $hemttBuild = $Matches[1]
 $authorityBase = if ($ver.IsFinal) { 'glmcp' } else { "glmcp_rc$($ver.Rc)" }
 $authority = "${authorityBase}_$($ver.Major).$($ver.Minor).$($ver.Patch).$hemttBuild"
-$hemttSigning = if ($ver.IsFinal) { $hemtt } else {
+$hemttWithAuthority = if ($ver.IsFinal) { $hemtt } else {
     $nl = if ($hemtt.Contains("`r`n")) { "`r`n" } else { "`n" }
     $hemtt.TrimEnd() + "$nl$nl[signing]${nl}authority = `"$authorityBase`"$nl"
 }
 
-# Returns why the signed mod in $dir is not exactly one key named $authority with a verified
-# signature for every PBO, and no private key; $null when it is.
+# Returns why the signed Mod in $dir is not exactly one key named $authority with a verified
+# signature for every PBO, and no private key (hidden files included); $null when it is.
 function Test-SignedMod([string]$dir, [string]$authority) {
     # Runs hemtt (a native tool): under the caller's 'Stop', PowerShell 5.1 would turn its stderr into errors.
     $ErrorActionPreference = 'Continue'
-    $private = @(Get-ChildItem -Recurse -File $dir | Where-Object { $_.Extension -in '.biprivatekey', '.hemttprivatekey' })
+    $private = @(Get-ChildItem -Recurse -File -Force $dir | Where-Object { $_.Extension -in '.biprivatekey', '.hemttprivatekey' })
     if ($private) { return "a private key is in the output: $($private.Name -join ', ')" }
     $keys = @(Get-ChildItem -File (Join-Path $dir 'keys') -ErrorAction SilentlyContinue)
     if ($keys.Count -ne 1 -or $keys[0].Name -ne "$authority.bikey") {
@@ -269,7 +269,7 @@ try {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { Fail 'build.ps1 failed' }
 
-    Write-Host "== signed mod ($authority)" -ForegroundColor Cyan
+    Write-Host "== signed Mod ($authority)" -ForegroundColor Cyan
     # hemtt release runs the same build as hemtt build (SQF linter, z\glmcp prefix), then signs it
     # with a new key it never saves. It owns .hemttout/release/ and empties it on every run, so it
     # runs before this script writes the notices and the zip there; we empty it ourselves too, so
@@ -277,7 +277,7 @@ try {
     $outDir = Join-Path $PSScriptRoot '.hemttout\release'
     if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
     try {
-        Write-Text '.hemtt/project.toml' $hemttSigning
+        Write-Text '.hemtt/project.toml' $hemttWithAuthority
         hemtt release --no-archive
         if ($LASTEXITCODE -ne 0) { Fail 'hemtt release failed' }
     } finally {
@@ -285,8 +285,8 @@ try {
         Write-Text '.hemtt/project.toml' $hemtt
     }
     $why = Test-SignedMod $outDir $authority
-    if ($why) { Fail "signed mod: $why" }
-    # HEMTT's mod is everything in its folder now; the notices and the zip join it below.
+    if ($why) { Fail "signed Mod: $why" }
+    # HEMTT's Mod is everything in its folder now; the notices and the zip join it below.
     $modItems = @(Get-ChildItem $outDir)
 
     # Every binary that ships must carry this version in its version resource.
@@ -304,7 +304,8 @@ try {
     Write-Host '== zip' -ForegroundColor Cyan
     # Only cmdlets and .NET calls from here to the zip: any error must stop the Release, never leave
     # a zip missing a file (a locked or absent exe/DLL). Not native tools: under 'Stop', PowerShell 5.1
-    # turns their stderr progress into errors when output is redirected.
+    # turns their stderr progress into errors when output is redirected. (Test-SignedMod below runs
+    # hemtt utils verify under its own 'Continue' and reports through its return value.)
     $ErrorActionPreference = 'Stop'
     $stage = Join-Path $outDir $baseName
     $zip = Join-Path $outDir "$baseName.zip"
@@ -314,12 +315,12 @@ try {
     New-Item -ItemType Directory -Force $mod | Out-Null
     $modItems | ForEach-Object { Copy-Item -Recurse $_.FullName $mod }
     Copy-Item (Join-Path $PSScriptRoot 'target\release\glmcp-arma3-server.exe') $stage
-    # The user guide build.ps1 put in its unsigned mod; the repo README is for contributors.
+    # The user guide build.ps1 put in its unsigned Mod; the repo README is for contributors.
     Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $stage
     Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $mod
     Copy-Item (Join-Path $PSScriptRoot 'LICENSE') $stage
     Copy-Item $notices $stage
-    Copy-Item $notices (Join-Path $stage '@glmcp')
+    Copy-Item $notices $mod
     # Already rewritten above for this version: the whole history, read offline.
     $changelogFile = Join-Path $PSScriptRoot 'CHANGELOG.md'
     Copy-Item $changelogFile $stage
@@ -331,7 +332,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        Get-ChildItem -Recurse -File $stage | ForEach-Object {
+        Get-ChildItem -Recurse -File -Force $stage | ForEach-Object {
             $name = $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $name, [IO.Compression.CompressionLevel]::Optimal)
         }
