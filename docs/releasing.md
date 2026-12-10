@@ -89,11 +89,11 @@ Workshop upload is manual: publish the `@glmcp` folder from the final zip with t
 
 The Website page (<https://gravisludum.net.ar/gravisludum-arma-3-mcp/>) is also updated by hand, at final Releases only, never for a Release candidate. Its text is `docs/website-page.md`: when the user guide's "What it is" or "Install and configure" changes, update that file too. To publish it, open the page in the WordPress Block editor, select all of its content and delete it, then paste the file's Markdown into the empty block, and WordPress turns it into blocks. `art/README.md` lists the images the page uses.
 
-The file holds three placeholders until the first Workshop upload of `0.1.0` final. At that upload, after committing the Publisher's `meta.cpp`:
+The file holds three placeholders until the first Workshop upload of `0.1.0` final. At that upload, once, after committing the Publisher's `meta.cpp`:
 
 1. Upload `art/workshop.png` and `art/website-workshop.png` to the WordPress Media Library.
 2. In `docs/website-page.md`, replace `BANNER_URL` and `WORKSHOP_BUTTON_URL` with those two images' URLs, and `PUBLISHEDID` with the `publishedid` from `meta.cpp`. Commit that on a work branch.
-3. Paste the page as above. Before that, the page keeps its "Coming soon" stub: the repo is private and `releases/latest` has no final Release to point at.
+3. Paste the page as above. Before that, the page keeps its "Coming soon" stub: the repo is private and `releases/latest` has no final Release to point at. Once done, delete this paragraph and the list above.
 
 ## Tester reports
 
