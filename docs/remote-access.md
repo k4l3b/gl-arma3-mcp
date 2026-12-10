@@ -2,6 +2,8 @@
 
 This guide connects Claude Code on your PC to a Dedicated server on another Windows machine. The game's port stays closed to the network: the server keeps listening on its own loopback (`127.0.0.1`), and an SSH tunnel carries the traffic from your PC to it. Only SSH (port 22) is opened on the server. This is the intended remote setup (ADR-0004), not a stopgap.
 
+It uses Claude Code throughout, the MCP client the Product is developed and tested with. Other MCP clients that can start a local (stdio) MCP server are reported to work by the community, but we can't offer much help with them.
+
 The short version is in the user guide under [Another machine (over SSH)](user-guide.md#another-machine-over-ssh). This page walks through every step for a reader who has never run an SSH server.
 
 Both machines run Windows 10 (1809 or later), Windows 11 or Windows Server. Below, **the server** is the machine that runs `arma3server_x64.exe`, and **your PC** is the one you run Claude Code on.
@@ -179,6 +181,8 @@ Put the server's `token` in the `GLMCP_TOKEN` environment variable, as described
 claude mcp remove arma3
 claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
+
+With another MCP client, register the same command and arguments as in the user guide's [Other MCP clients](user-guide.md#other-mcp-clients), with the `--instance` values above (no single quotes needed in a JSON file). Check whether your MCP client fills in `${GLMCP_TOKEN}` (see [Keeping the token out of your Claude Code config](user-guide.md#keeping-the-token-out-of-your-claude-code-config)).
 
 To the MCP server, the remote Dedicated server looks like one on your own PC: `127.0.0.1:9501` is the tunnel's end. Leave out `--instance local=...` if you don't play on this PC.
 

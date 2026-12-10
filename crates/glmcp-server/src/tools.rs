@@ -335,7 +335,7 @@ fn server_info() -> Implementation {
     Implementation::new("glmcp-arma3-server", PRODUCT_VERSION)
         .with_title("GravisLudum Arma 3 MCP")
         .with_description(
-            "Lets Claude Code run SQF in a live Arma 3 game and read the result back.",
+            "Lets an AI client run SQF in a live Arma 3 game and read the result back.",
         )
         .with_website_url(env!("CARGO_PKG_HOMEPAGE"))
         .with_icons(vec![
