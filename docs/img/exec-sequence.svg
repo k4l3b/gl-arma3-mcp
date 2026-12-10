@@ -60,7 +60,7 @@
 
   <!-- 2 -->
   <line x1="370" y1="210" x2="616" y2="210" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
-  <text x="495" y="202" class="msg" text-anchor="middle">Exec: id, code, mode</text>
+  <text x="495" y="202" class="msg" text-anchor="middle">Exec: id, code, mode, timeout</text>
   <text x="495" y="227" class="small" text-anchor="middle">TCP, one Session</text>
 
   <!-- 3 -->
@@ -78,7 +78,7 @@
   <!-- 5 -->
   <line x1="860" y1="380" x2="624" y2="380" stroke="#e0565c" stroke-width="2" marker-end="url(#aRed)"/>
   <text x="740" y="372" class="msg mono" text-anchor="middle">callExtension "result"</text>
-  <text x="740" y="397" class="small" text-anchor="middle">the result, in Chunks</text>
+  <text x="740" y="397" class="small" text-anchor="middle">the result in Chunks; Script errors by "script_error"</text>
 
   <!-- 6 -->
   <line x1="620" y1="430" x2="374" y2="430" stroke="#f2b01e" stroke-width="2" marker-end="url(#aGold)"/>

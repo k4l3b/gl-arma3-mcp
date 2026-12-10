@@ -55,7 +55,7 @@
   <text x="390" y="170" class="lbl mono" text-anchor="middle" style="fill:#29c4e8">TCP · 9500</text>
   <text x="390" y="186" class="small mono" text-anchor="middle">--instance local</text>
 
-  <path d="M292,410 C390,410 390,432 486,432" fill="none" stroke="#29c4e8" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#aCyan)"/>
+  <path d="M292,410 C390,410 390,432 486,432" fill="none" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
   <text x="390" y="458" class="lbl mono" text-anchor="middle" style="fill:#29c4e8">TCP · 9501</text>
   <text x="390" y="474" class="small mono" text-anchor="middle">--instance server</text>
   <text x="390" y="492" class="small" text-anchor="middle">remote: SSH tunnel</text>
