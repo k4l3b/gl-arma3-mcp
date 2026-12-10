@@ -2,7 +2,7 @@
 
 > **Using it?** Installing, setting up Arma 3, configuration and troubleshooting are in the **[user guide](docs/user-guide.md)**. It ships as `README.md` in the Release zip and in `@glmcp`. This README is for working on the code.
 
-Bridge between an **MCP client** (developed and tested with **Claude Code**) and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
+Bridge between an **MCP client** and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
 
 It works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code; other MCP clients are reported to work by the community, but we can't offer much help with them.
 
