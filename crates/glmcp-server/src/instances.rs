@@ -56,7 +56,7 @@ fn token_setting(value: &str) -> TokenSetting {
     match unexpanded_variable(value) {
         Some(var) => TokenSetting::Misconfigured(format!(
             "token is an unexpanded variable ${{{var}}}: set it as a Windows user environment \
-             variable and restart Claude Code"
+             variable and restart your MCP client"
         )),
         None => TokenSetting::Set(value.to_string()),
     }
@@ -107,7 +107,7 @@ mod tests {
             token_of("server=127.0.0.1:9501,token=${GLMCP_TOKEN}"),
             TokenSetting::Misconfigured(
                 "token is an unexpanded variable ${GLMCP_TOKEN}: set it as a Windows user \
-                 environment variable and restart Claude Code"
+                 environment variable and restart your MCP client"
                     .into()
             )
         );

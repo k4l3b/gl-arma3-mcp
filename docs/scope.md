@@ -20,7 +20,8 @@ From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, pr
 - Zeus / high-level tools (spawning groups, waypoints…); running code on specific clients.
 - Screenshots, predefined state queries.
 - BattlEye whitelisting of the Extension.
-- Linux, rented hosts, Claude Desktop.
+- Linux, rented hosts.
+- Testing or supporting other MCP clients (Claude Desktop, Antigravity, ...); the MCP server is a plain stdio server and they may work.
 - Custom TLS (remote access goes through an SSH tunnel or VPN, see ADR-0004).
 - Localization: every Addon string is a diagnostic for Claude or protocol text (Exec Markers), so it stays in English with no stringtable. Once the Addon shows text to a player (a hint, a dialog, an Eden menu entry), that text goes through a stringtable from the start.
 
