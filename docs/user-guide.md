@@ -66,21 +66,23 @@ The game directory is the best place because Mod updates never touch it. With th
 
 ### 4. Register the MCP server in Claude Code
 
-Open a terminal (PowerShell or Command Prompt) **in the folder you will start Claude Code in**, for example your mission folder, and run, with your own folder in place of `C:\Tools\glmcp`:
-
-```powershell
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
-```
-
-This registers it for **that folder**: the `arma3` tools are available whenever you start Claude Code there, and not in other folders.
-
-**To have it everywhere**, add `-s user`: it registers it for your Windows user, so the `arma3` tools are available in **every Claude Code session, whatever folder you start it in**:
+**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with your own folder in place of `C:\Tools\glmcp`:
 
 ```powershell
 claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
 ```
 
-Either way, do this once; Claude Code starts the MCP server itself whenever it needs it. The rest of this guide shows the per-folder form; add `-s user` to any `claude mcp` command if that is how you registered it.
+`-s user` makes the `arma3` tools available in **every Claude Code session, whatever folder you start it in**. You start Claude Code in your mission's folder (see [Check that it works](#5-check-that-it-works)), and every mission is its own folder, so this way you register once for all of them.
+
+**For one project per folder**, leave out `-s user` and run the command in a terminal opened **in the folder you will start Claude Code in**:
+
+```powershell
+claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+```
+
+This registers it for **that folder** only: the `arma3` tools are available whenever you start Claude Code there, and not in other folders. A new mission is a new folder, so you would have to register again in each one.
+
+Either way, Claude Code starts the MCP server itself whenever it needs it. The rest of this guide shows `claude mcp` commands without `-s user`; add it to any of them if that is how you registered it.
 
 #### Other MCP clients
 
@@ -109,9 +111,28 @@ A game with a `token` takes it as one more part of its `--instance` argument, e.
 
 1. Start Arma 3 from the Launcher and open a mission in the Eden editor. The bridge starts when a mission is opened or loaded, not on the empty editor start screen.
 2. Optional: the game's log, the RPT, now holds `[GLMCP] ready -> ["listening:9500",0,0]`. The RPT is the newest `Arma3_x64_*.rpt` in `%LOCALAPPDATA%\Arma 3` (paste that into the Explorer address bar).
-3. Start Claude Code (`claude`) and ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`.
+3. Start Claude Code (`claude`) in the **mission's folder** (see below). The first time Claude Code starts in a folder, it asks whether you trust it: accept it for your mission folder.
+4. Ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`.
 
-From there, ask for whatever you need: *"Place a squad of NATO riflemen near the player"*, *"Why does my trigger never fire?"*. You can close and reopen the game while Claude Code runs; the MCP server reconnects on its own.
+**Why the mission's folder**: started there, Claude Code can read and edit the mission's files (`init.sqf`, `description.ext`, your scripts, `mission.sqm`) and run code in the live game through the `arma3` tools, in one session. Which folder that is:
+
+- **A mission saved from Eden**: `Documents\Arma 3\missions\<MissionName>.<Map>`, e.g. `Documents\Arma 3\missions\MyMission.Altis`. With a profile other than the default one: `Documents\Arma 3 - Other Profiles\<Profile>\missions\<MissionName>.<Map>`. Start Claude Code there.
+- **A multiplayer export**: Eden's *Export to Multiplayer* writes a packed copy to `mpmissions\`, next to `missions\` (`mpmissions\<MissionName>.<Map>.pbo`). Claude Code can't edit a packed mission: keep working in the `missions\` folder and export again after changes. A mission you keep unpacked in `mpmissions\<MissionName>.<Map>` is a folder like any other: start Claude Code in it.
+
+To open a terminal in a folder, open the folder in Explorer, type `powershell` in its address bar and press Enter, then run `claude`.
+
+You can close and reopen the game while Claude Code runs; the MCP server reconnects on its own.
+
+#### Example: write a script and test it live
+
+A mission maker's round trip: Claude Code writes a script into the mission, runs it in the editor, then in the preview, and reads any script errors back. With the mission open in Eden and Claude Code started in its folder, ask in turn:
+
+1. *"Write scripts\nearestTowns.sqf in this mission: given a position, it returns the names of the towns within 3 km of it, nearest first."* Claude Code creates the file in the mission's folder.
+2. *"Run scripts\nearestTowns.sqf live in Eden, at the editor camera's position."* It runs the file in the editor and shows you the towns.
+3. Start the preview (*Play Scenario* in Eden), then ask: *"Now run it in the preview, at the player's position."*
+4. *"Read the RPT: did that script log any errors?"* Claude Code reads the game's RPT with `read_rpt` and fixes the script if needed.
+
+From there, ask for whatever you need: *"Place a squad of NATO riflemen near the player"*, *"Why does my trigger never fire?"*.
 
 ### Updating
 
@@ -146,7 +167,7 @@ The game reads `glmcp.toml` when the first mission opens. Once the bridge is lis
 
 To change the options, register again from the same folder: `claude mcp remove arma3`, then `claude mcp add` with the new ones (with `-s user` on both if you registered it for your user).
 
-**Per folder or for your user**: a per-folder registration (the default) suits one project per folder: with a relative `--log-dir logs`, each project keeps its own logs. A `-s user` registration works in every folder, with one set of options for all of them.
+**Per folder or for your user**: a per-folder registration (without `-s user`) suits one project per folder: with a relative `--log-dir logs`, each project keeps its own logs. A `-s user` registration works in every folder, with one set of options for all of them. Every mission is its own folder, so for mission making use `-s user`.
 
 ### What Claude can do
 
