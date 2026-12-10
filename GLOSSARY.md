@@ -119,3 +119,7 @@ _Avoid_: API version, wire version
 **Game version**:
 Arma 3's own version and build (e.g. `2.22.154089`), independent of any Release.
 _Avoid_: Arma version, product version
+
+**Website page**:
+The Product's public web page on the GravisLudum site: the one its "Website" links lead to.
+_Avoid_: landing page, homepage

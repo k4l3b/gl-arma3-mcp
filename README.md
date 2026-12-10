@@ -63,6 +63,6 @@ Releases: [docs/releasing.md](docs/releasing.md). Changes users can see go under
 
 ## License
 
-MIT, code and art: [LICENSE](LICENSE) ([ADR-0010](docs/adr/0010-mit-for-code-and-art.md)). Releases also ship `THIRD-PARTY-NOTICES.md`, the licences of the Rust crates built into the DLL and the exe.
+MIT, code and art: [LICENSE](LICENSE) ([ADR-0010](docs/adr/0010-mit-for-code-and-art.md)), except the Steam logo in the Website page's Workshop button, which is Valve's ([art/README.md](art/README.md)). Releases also ship `THIRD-PARTY-NOTICES.md`, the licences of the Rust crates built into the DLL and the exe.
 
 Scope: [docs/scope.md](docs/scope.md) · Vocabulary: [GLOSSARY.md](GLOSSARY.md) · Decisions: [docs/adr/](docs/adr/) · Open work: [GitHub issues](https://github.com/k4l3b/gl-arma3-mcp/issues)
