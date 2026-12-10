@@ -8,9 +8,11 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 - Releases are signed: `@glmcp\keys\` holds a key for servers that check signatures, and the Addon its signature. Each Release has its own key, named after its version: `glmcp_<x.y.z>.0.bikey` for a final, `glmcp_rc<N>_<x.y.z>.0.bikey` for a Release candidate. What a server admin does with it: the user guide's "For server admins: signature checks".
 - The docs say GravisLudum Arma 3 MCP works with any MCP client that can start a local (stdio) MCP server, not only Claude Code (testers report it working with e.g. Antigravity). It is still developed and tested with Claude Code only. The user guide's new "Other MCP clients" shows how to register it in one.
+- The user guide's "Check that it works" recommends starting Claude Code in the mission's folder (`missions\<MissionName>.<Map>`, also for other profiles and `mpmissions\`), mentions Claude Code's trust prompt, and ends with a worked example: write a script, run it in Eden, then in the preview, and read the RPT.
 
 ### Changed
 
+- The user guide now recommends registering the MCP server in Claude Code with `-s user` for mission making: every mission is its own folder, so a per-folder registration would have to be repeated for each one.
 - Protocol version 5: update the Mod and the MCP server together. It adds limits on what a connection may ask of the game. First of them: the game drops a connection whose opening line is over 16 KiB, before checking its token, so whoever reaches the port can't make Arma hold an endless line in memory. A `token` must now stay under about 16000 characters.
 - `execute_sqf` refuses code over 1 MiB (`code too large`) and a `timeout_ms` outside 1 to 600000 (10 minutes), before anything reaches the game. A larger timeout used to be accepted as is. The game itself closes a connection that sends a request over 1 MiB.
 - An instance holds at most 16 pending `execute_sqf` requests at once, counted across every connection to it, so a client can't flood the game. Past that, a request fails at once with `busy` instead of waiting; `get_game_info` and `read_rpt` keep answering.
