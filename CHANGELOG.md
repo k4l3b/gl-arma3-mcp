@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Changed
+
+- The user guide's "What it is" draws how the pieces connect: Claude Code, the MCP server, and your game on port 9500 or a Dedicated server on port 9501 (same PC or through an SSH tunnel), each running `@glmcp`.
+
 ## 0.1.0-rc.5 - 2026-12-09
 
 ### Added

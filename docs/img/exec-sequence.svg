@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="590" viewBox="0 0 1000 590" role="img" aria-labelledby="t d">
+  <title id="t">One execute_sqf call, step by step</title>
+  <desc id="d">The MCP client calls execute_sqf on the MCP server over stdio. The MCP server sends an Exec over TCP to the Extension, which hands it to the Addon with ExtensionCallback, in Chunks. The Addon runs the code with call or spawn between Exec markers in the RPT, then sends the result back to the Extension with callExtension, in Chunks. The Extension returns the result, a Script error, a timeout or "context changed" to the MCP server, which returns the tool result to the MCP client.</desc>
+  <defs>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#29c4e8"/>
+    </marker>
+    <marker id="aGold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f2b01e"/>
+    </marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e0565c"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #ece8e1; }
+    .mono { font-family: Consolas, Menlo, "DejaVu Sans Mono", monospace; }
+    .title { font-size: 21px; font-weight: 700; }
+    .name { font-size: 16px; font-weight: 700; }
+    .file { font-size: 12px; fill: #a3abb9; }
+    .msg { font-size: 13px; }
+    .small { font-size: 12px; fill: #a3abb9; }
+    .note { font-size: 13px; fill: #c9cdd5; }
+    .life { stroke: #3a4352; stroke-width: 1.5; stroke-dasharray: 5 5; }
+  </style>
+
+  <rect width="1000" height="590" rx="16" fill="#12151c"/>
+  <text x="30" y="44" class="title">One execute_sqf call, step by step</text>
+
+  <!-- Participants -->
+  <rect x="45" y="66" width="170" height="54" rx="10" fill="#10262e" stroke="#29c4e8" stroke-width="1.5"/>
+  <text x="130" y="89" class="name" text-anchor="middle">MCP client</text>
+  <text x="130" y="108" class="file" text-anchor="middle">e.g. Claude Code</text>
+
+  <rect x="285" y="66" width="170" height="54" rx="10" fill="#10262e" stroke="#29c4e8" stroke-width="1.5"/>
+  <text x="370" y="89" class="name" text-anchor="middle">MCP server</text>
+  <text x="370" y="108" class="file mono" text-anchor="middle">glmcp-arma3-server.exe</text>
+
+  <rect x="535" y="66" width="170" height="54" rx="10" fill="#2a2213" stroke="#f2b01e" stroke-width="1.5"/>
+  <text x="620" y="89" class="name" text-anchor="middle">Extension</text>
+  <text x="620" y="108" class="file mono" text-anchor="middle">glmcp_x64.dll</text>
+
+  <rect x="775" y="66" width="170" height="54" rx="10" fill="#2a1416" stroke="#e0565c" stroke-width="1.5"/>
+  <text x="860" y="89" class="name" text-anchor="middle">Addon</text>
+  <text x="860" y="108" class="file mono" text-anchor="middle">GLMCP_fnc_*</text>
+
+  <!-- Arma 3 bracket -->
+  <rect x="520" y="56" width="440" height="460" rx="14" fill="none" stroke="#f2b01e" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="2 6"/>
+  <text x="950" y="508" class="small" text-anchor="end" style="fill:#f2b01e">inside Arma 3</text>
+
+  <line x1="130" y1="120" x2="130" y2="500" class="life"/>
+  <line x1="370" y1="120" x2="370" y2="500" class="life"/>
+  <line x1="620" y1="120" x2="620" y2="500" class="life"/>
+  <line x1="860" y1="120" x2="860" y2="500" class="life"/>
+
+  <!-- 1 -->
+  <line x1="130" y1="160" x2="366" y2="160" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="250" y="152" class="msg mono" text-anchor="middle">execute_sqf</text>
+  <text x="250" y="177" class="small" text-anchor="middle">code, mode, timeout · stdio</text>
+
+  <!-- 2 -->
+  <line x1="370" y1="210" x2="616" y2="210" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="495" y="202" class="msg" text-anchor="middle">Exec: id, code, mode</text>
+  <text x="495" y="227" class="small" text-anchor="middle">TCP, one Session</text>
+
+  <!-- 3 -->
+  <line x1="620" y1="260" x2="856" y2="260" stroke="#f2b01e" stroke-width="2" marker-end="url(#aGold)"/>
+  <text x="740" y="252" class="msg mono" text-anchor="middle">ExtensionCallback "exec"</text>
+  <text x="740" y="277" class="small" text-anchor="middle">the code, in Chunks</text>
+
+  <!-- 4: self -->
+  <path d="M860,296 H910 V336 H864" fill="none" stroke="#e0565c" stroke-width="2" marker-end="url(#aRed)"/>
+  <text x="918" y="312" class="msg" text-anchor="start" style="font-size:12px">call or</text>
+  <text x="918" y="328" class="msg" text-anchor="start" style="font-size:12px">spawn</text>
+  <text x="852" y="312" class="small" text-anchor="end">runs between</text>
+  <text x="852" y="328" class="small" text-anchor="end">Exec markers in the RPT</text>
+
+  <!-- 5 -->
+  <line x1="860" y1="380" x2="624" y2="380" stroke="#e0565c" stroke-width="2" marker-end="url(#aRed)"/>
+  <text x="740" y="372" class="msg mono" text-anchor="middle">callExtension "result"</text>
+  <text x="740" y="397" class="small" text-anchor="middle">the result, in Chunks</text>
+
+  <!-- 6 -->
+  <line x1="620" y1="430" x2="374" y2="430" stroke="#f2b01e" stroke-width="2" marker-end="url(#aGold)"/>
+  <text x="495" y="422" class="msg" text-anchor="middle">result or Script error</text>
+  <text x="495" y="447" class="small" text-anchor="middle">or timeout, "context changed"</text>
+
+  <!-- 7 -->
+  <line x1="370" y1="480" x2="134" y2="480" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="250" y="472" class="msg" text-anchor="middle">tool result</text>
+
+  <!-- Note -->
+  <line x1="30" y1="532" x2="970" y2="532" stroke="#2c3442" stroke-width="1"/>
+  <circle cx="38" cy="556" r="4" fill="#f2b01e"/>
+  <text x="52" y="561" class="note">When the timeout passes, the Session closes or the caller cancels (Esc), the Extension sends</text>
+  <text x="52" y="579" class="note">ExtensionCallback "cancel" and the Addon stops the script: a Cancelled Exec never sends a result.</text>
+</svg>
