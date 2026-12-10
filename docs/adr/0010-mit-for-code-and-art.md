@@ -14,3 +14,4 @@ The whole Product (Rust, SQF, scripts and the logo and picture art) is MIT, "Cop
 - MIT can't be taken back from copies already distributed; moving to a stricter licence later only affects new versions.
 - Others may reuse the logo; MIT grants no right to present a fork as GravisLudum's.
 - The binaries owe the notices of every statically linked crate, so Releases ship a generated `THIRD-PARTY-NOTICES.md` and `check.ps1` enforces a licence allowlist (issue #89).
+- Art made only for the Website page is not part of the Product and ships in no Release. A third-party mark in it (the Steam logo in the Workshop button) stays its owner's, as `art/README.md` notes.
