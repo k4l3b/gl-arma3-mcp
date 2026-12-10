@@ -258,7 +258,7 @@ The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a differ
 
 The MCP server didn't try to reach that game, because its `--instance` token can't work. Your other instances still work.
 
-- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every window of the app Claude Code runs in (Windows Terminal, VS Code), reopen it and start Claude Code. A new tab in an app that stayed open doesn't see the variable. Another MCP client may not fill in `${...}` at all: see [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config).
+- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every window of the app Claude Code runs in (Windows Terminal, VS Code), reopen it and start Claude Code. A new tab in an app that stayed open doesn't see the variable. Another MCP client may not fill in `${...}` at all.
 - **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. If the variable holds the secret, register again with the `--instance` value in single quotes.
 
 ### "game too old"

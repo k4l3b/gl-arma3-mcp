@@ -5,7 +5,7 @@ A bridge that lets an AI run SQF inside a running Arma 3 session (Eden editor, p
 ## Pieces
 
 **MCP client**:
-The AI app that starts the MCP server and calls its tools, such as Claude Code, the one the Product is developed and tested with.
+The AI app that starts the MCP server and calls its tools, such as Claude Code.
 _Avoid_: client (alone), host
 
 **MCP server**:
