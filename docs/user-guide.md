@@ -112,7 +112,7 @@ A game with a `token` takes it as one more part of its `--instance` argument, e.
 1. Start Arma 3 from the Launcher and open a mission in the Eden editor. The bridge starts when a mission is opened or loaded, not on the empty editor start screen. Save a new mission once, so it has a folder.
 2. Optional: the game's log, the RPT, now holds `[GLMCP] ready -> ["listening:9500",0,0]`. The RPT is the newest `Arma3_x64_*.rpt` in `%LOCALAPPDATA%\Arma 3` (paste that into the Explorer address bar).
 3. Start Claude Code (`claude`) in the **mission's folder** (see below). The first time Claude Code starts in a folder, it asks whether you trust it: accept it for the mission's folder. In another MCP client, see [Other MCP clients](#other-mcp-clients).
-4. Ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`.
+4. Ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`. For a new mission, the mission stays empty after its first save until you open the mission again.
 
 **Why the mission's folder**: started there, Claude Code can read and edit the mission's files (`init.sqf`, `description.ext`, your scripts, `mission.sqm`) and run code in the live game through the `arma3` tools, in one session. Which folder that is:
 
