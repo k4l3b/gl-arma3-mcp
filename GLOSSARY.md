@@ -116,10 +116,10 @@ _Avoid_: version (alone), Mod version, build number
 The number that decides whether an MCP server and an Extension can open a Session; both must speak the same one.
 _Avoid_: API version, wire version
 
-**Website page**:
-The Product's public page on the GravisLudum site, where users learn what it is and how to get the MCP server. Every piece's "Website" link points to it.
-_Avoid_: landing page, homepage
-
 **Game version**:
 Arma 3's own version and build (e.g. `2.22.154089`), independent of any Release.
 _Avoid_: Arma version, product version
+
+**Website page**:
+The Product's public web page on the GravisLudum site: the one its "Website" links lead to.
+_Avoid_: landing page, homepage
