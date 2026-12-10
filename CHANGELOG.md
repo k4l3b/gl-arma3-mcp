@@ -9,6 +9,7 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 - Releases are signed: `@glmcp\keys\` holds a key for servers that check signatures, and the Addon its signature. Each Release has its own key, named after its version: `glmcp_<x.y.z>.0.bikey` for a final, `glmcp_rc<N>_<x.y.z>.0.bikey` for a Release candidate. What a server admin does with it: the user guide's "For server admins: signature checks".
 - The docs say GravisLudum Arma 3 MCP works with any MCP client that can start a local (stdio) MCP server, not only Claude Code (testers report it working with e.g. Antigravity). It is still developed and tested with Claude Code only. The user guide's new "Other MCP clients" shows how to register it in one.
 - The user guide's "Check that it works" recommends starting Claude Code in the mission's folder (`missions\<MissionName>.<Map>`, also for other profiles and `mpmissions\`), mentions Claude Code's trust prompt, and ends with a worked example: write a script, run it in Eden, then in the preview, and read the RPT.
+- The user guide points problems installing, signing in to or starting Claude Code to Anthropic's official documentation: a line below the table in "Get the pieces", and a new Troubleshooting entry, "Claude Code won't install, sign in or start". It gives no install steps of its own.
 
 ### Changed
 
