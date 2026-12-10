@@ -74,7 +74,7 @@ claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance
 
 `-s user` makes the `arma3` tools available in **every Claude Code session, whatever folder you start it in**. You start Claude Code in your mission's folder (see [Check that it works](#5-check-that-it-works)), and every mission is its own folder, so this way you register once for all of them.
 
-**For one project per folder**, leave out `-s user` and run the command in a terminal opened **in the folder you will start Claude Code in**:
+**For a single folder**, leave out `-s user` and run the command in a terminal opened **in the folder you will start Claude Code in**:
 
 ```powershell
 claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
@@ -109,19 +109,17 @@ A game with a `token` takes it as one more part of its `--instance` argument, e.
 
 ### 5. Check that it works
 
-1. Start Arma 3 from the Launcher and open a mission in the Eden editor. The bridge starts when a mission is opened or loaded, not on the empty editor start screen.
+1. Start Arma 3 from the Launcher and open a mission in the Eden editor. The bridge starts when a mission is opened or loaded, not on the empty editor start screen. Save a new mission once, so it has a folder.
 2. Optional: the game's log, the RPT, now holds `[GLMCP] ready -> ["listening:9500",0,0]`. The RPT is the newest `Arma3_x64_*.rpt` in `%LOCALAPPDATA%\Arma 3` (paste that into the Explorer address bar).
-3. Start Claude Code (`claude`) in the **mission's folder** (see below). The first time Claude Code starts in a folder, it asks whether you trust it: accept it for your mission folder.
+3. Start Claude Code (`claude`) in the **mission's folder** (see below). The first time Claude Code starts in a folder, it asks whether you trust it: accept it for the mission's folder. In another MCP client, see [Other MCP clients](#other-mcp-clients).
 4. Ask: *"Run get_game_info on Arma."* It should answer with your mission, the map and `is_3den: true`.
 
 **Why the mission's folder**: started there, Claude Code can read and edit the mission's files (`init.sqf`, `description.ext`, your scripts, `mission.sqm`) and run code in the live game through the `arma3` tools, in one session. Which folder that is:
 
 - **A mission saved from Eden**: `Documents\Arma 3\missions\<MissionName>.<Map>`, e.g. `Documents\Arma 3\missions\MyMission.Altis`. With a profile other than the default one: `Documents\Arma 3 - Other Profiles\<Profile>\missions\<MissionName>.<Map>`. Start Claude Code there.
-- **A multiplayer export**: Eden's *Export to Multiplayer* writes a packed copy to `mpmissions\`, next to `missions\` (`mpmissions\<MissionName>.<Map>.pbo`). Claude Code can't edit a packed mission: keep working in the `missions\` folder and export again after changes. A mission you keep unpacked in `mpmissions\<MissionName>.<Map>` is a folder like any other: start Claude Code in it.
+- **A multiplayer export**: Eden's *Export to Multiplayer* writes a packed copy to `mpmissions\`, next to `missions\` (`mpmissions\<MissionName>.<Map>.pbo`). Claude Code can't edit a packed mission: keep working in the `missions\` folder and export again after changes. A copy you keep unpacked in `mpmissions\<MissionName>.<Map>` to host it is not the one Eden edits: start Claude Code there only to work on that hosted copy.
 
 To open a terminal in a folder, open the folder in Explorer, type `powershell` in its address bar and press Enter, then run `claude`.
-
-You can close and reopen the game while Claude Code runs; the MCP server reconnects on its own.
 
 #### Example: write a script and test it live
 
@@ -132,7 +130,7 @@ A mission maker's round trip: Claude Code writes a script into the mission, runs
 3. Start the preview (*Play Scenario* in Eden), then ask: *"Now run it in the preview, at the player's position."*
 4. *"Read the RPT: did that script log any errors?"* Claude Code reads the game's RPT with `read_rpt` and fixes the script if needed.
 
-From there, ask for whatever you need: *"Place a squad of NATO riflemen near the player"*, *"Why does my trigger never fire?"*.
+From there, ask for whatever you need: *"Place a squad of NATO riflemen near the player"*, *"Why does my trigger never fire?"*. You can close and reopen the game while Claude Code runs; the MCP server reconnects on its own.
 
 ### Updating
 
@@ -165,7 +163,7 @@ The game reads `glmcp.toml` when the first mission opens. Once the bridge is lis
 | `--instance <name>=<host>:<port>` | One game to talk to; repeat it for several (e.g. `local` and `server`). The first one is the default when Claude doesn't name one. Add `,token=<secret>` when that game's `glmcp.toml` sets `token`; better, `,token=${GLMCP_TOKEN}` (see [below](#keeping-the-token-out-of-your-claude-code-config)). |
 | `--log-dir <folder>` | Write the MCP server's own log file (connections, one line per request with its outcome, errors; never your code, results or the token). One file per run: `glmcp_mcp_<date>_<time>_<pid>.log`. A relative path starts at the folder you started `claude` in. |
 
-To change the options, register again from the same folder: `claude mcp remove arma3`, then `claude mcp add` with the new ones (with `-s user` on both if you registered it for your user).
+To change the options, register again (a per-folder registration from the same folder): `claude mcp remove arma3`, then `claude mcp add` with the new ones (with `-s user` on both if you registered it for your user).
 
 **Per folder or for your user**: a per-folder registration (without `-s user`) suits one project per folder: with a relative `--log-dir logs`, each project keeps its own logs. A `-s user` registration works in every folder, with one set of options for all of them. Every mission is its own folder, so for mission making use `-s user`.
 
