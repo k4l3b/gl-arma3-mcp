@@ -1,11 +1,15 @@
 # gl-arma3-mcp
 
-A bridge that lets Claude run SQF inside a running Arma 3 session (Eden editor, preview or dedicated server) and read back the result.
+A bridge that lets an AI run SQF inside a running Arma 3 session (Eden editor, preview or dedicated server) and read back the result.
 
 ## Pieces
 
+**MCP client**:
+The AI app that starts the MCP server and calls its tools, such as Claude Code.
+_Avoid_: client (alone), host
+
 **MCP server**:
-The program Claude Code launches over stdio; it talks to one or more Instances on Claude's behalf.
+The program an MCP client launches over stdio; it talks to one or more Instances on the AI's behalf.
 _Avoid_: server (alone), bridge, client
 
 **Extension**:

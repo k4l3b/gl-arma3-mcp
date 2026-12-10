@@ -1,6 +1,8 @@
 # GravisLudum Arma 3 MCP
 
-Let **Claude Code** run SQF in your live Arma 3 game (the Eden editor, a preview or a Dedicated server) and read the result back. Claude writes the code, runs it, sees what it returned and reads the script errors, without you copying anything into the Debug Console.
+Let **Claude Code**, or another MCP client, run SQF in your live Arma 3 game (the Eden editor, a preview or a Dedicated server) and read the result back. Claude writes the code, runs it, sees what it returned and reads the script errors, without you copying anything into the Debug Console.
+
+> **Which AI apps:** it works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code, which this guide uses throughout; other MCP clients are reported to work by the community, but we can't offer much help with them. To register it in one, see [Other MCP clients](#other-mcp-clients).
 
 Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · This guide online: <https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md>
 
@@ -17,10 +19,10 @@ It comes in two pieces, and you need both:
 | Piece | What it does | Where it runs |
 |---|---|---|
 | **The Mod** (`@glmcp`) | An Addon (SQF) plus an Extension (`glmcp_x64.dll`). It listens for Claude's requests and runs them in the game. | Inside Arma 3 |
-| **The MCP server** (`glmcp-arma3-server.exe`) | A small program Claude Code starts on its own. It forwards Claude's requests to the Mod. | On your PC, next to Claude Code |
+| **The MCP server** (`glmcp-arma3-server.exe`) | A small program your MCP client (e.g. Claude Code) starts on its own. It forwards Claude's requests to the Mod. | On your PC, next to your MCP client |
 
 ```
-Claude Code ──► glmcp-arma3-server.exe ──(local network port)──► @glmcp inside Arma 3
+MCP client (e.g. Claude Code) ──► glmcp-arma3-server.exe ──(local network port)──► @glmcp inside Arma 3
 ```
 
 > **Security:** this lets a program run any code inside your game. By default it only accepts connections from your own PC (`127.0.0.1`). Never open its port to the network or the Internet. To reach another machine, use the SSH recipe under [Extended options](#another-machine-over-ssh).
@@ -31,7 +33,7 @@ Claude Code ──► glmcp-arma3-server.exe ──(local network port)──►
 
 | You need | Where to get it |
 |---|---|
-| **Claude Code** | Anthropic's install guide: <https://code.claude.com/docs/en/setup>. Sign in once by running `claude` in a terminal. |
+| **Claude Code** (or another MCP client) | Anthropic's install guide: <https://code.claude.com/docs/en/setup>. Sign in once by running `claude` in a terminal. For another MCP client, follow its own install guide. |
 | **The Mod** | Subscribe on Steam Workshop ("GravisLudum Arma 3 MCP"), or take the `@glmcp` folder from the Release zip. |
 | **The MCP server** | `glmcp-arma3-server.exe` from the latest GitHub Release: <https://github.com/k4l3b/gl-arma3-mcp/releases/latest>. Workshop does not include it. Put it in a folder that stays put, e.g. `C:\Tools\glmcp\`. |
 
@@ -79,6 +81,29 @@ claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance
 ```
 
 Either way, do this once; Claude Code starts the MCP server itself whenever it needs it. The rest of this guide shows the per-folder form; add `-s user` to any `claude mcp` command if that is how you registered it.
+
+#### Other MCP clients
+
+Any MCP client that can start a local MCP server over **stdio** can use it. Register it in your MCP client's settings with:
+
+- **Command**: the full path to `glmcp-arma3-server.exe`, e.g. `C:\Tools\glmcp\glmcp-arma3-server.exe`.
+- **Arguments**: `--instance local=127.0.0.1:9500`, plus any other [MCP server options](#mcp-server-options).
+- **Transport**: stdio.
+
+Most MCP clients take it in a JSON file shaped like this (the usual shape; check your MCP client's docs for where the file lives and its exact form):
+
+```json
+{
+  "mcpServers": {
+    "arma3": {
+      "command": "C:\\Tools\\glmcp\\glmcp-arma3-server.exe",
+      "args": ["--instance", "local=127.0.0.1:9500"]
+    }
+  }
+}
+```
+
+A game with a `token` takes it as one more part of its `--instance` argument, e.g. `"server=127.0.0.1:9501,token=<secret>"`. To keep the token out of that file, see [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config).
 
 ### 5. Check that it works
 
@@ -186,6 +211,8 @@ Step by step, from installing the SSH server to logging in with a key and checki
 2. Close every window of the app Claude Code runs in (all Windows Terminal windows, or the whole of VS Code), then reopen it and start Claude Code. A new tab or terminal inside an app that stayed open still lacks the variable.
 3. Register with `,token=${GLMCP_TOKEN}`, in **single quotes** in PowerShell: `--instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'`. Without them, PowerShell replaces `${GLMCP_TOKEN}` with nothing before Claude Code sees it.
 
+**Other MCP clients** may not fill in `${GLMCP_TOKEN}`. Check whether yours does, or set the variable in its own `env` or secrets field for the server. If it doesn't fill it in, the MCP server reports ["token is an unexpanded variable"](#misconfigured-token-is-).
+
 For several games with different tokens, use one variable each (e.g. `GLMCP_TOKEN_SERVER`). A plain `token=<secret>` is fine for a quick test on your own PC.
 
 ### For server admins: signature checks
@@ -231,7 +258,7 @@ The game's `glmcp.toml` sets a `token`, and the MCP server sent none or a differ
 
 The MCP server didn't try to reach that game, because its `--instance` token can't work. Your other instances still work.
 
-- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every window of the app Claude Code runs in (Windows Terminal, VS Code), reopen it and start Claude Code. A new tab in an app that stayed open doesn't see the variable.
+- **"token is an unexpanded variable ${GLMCP_TOKEN}"**: Claude Code didn't find that environment variable. Set it as described in [keeping the token out of your Claude Code config](#keeping-the-token-out-of-your-claude-code-config), then close every window of the app Claude Code runs in (Windows Terminal, VS Code), reopen it and start Claude Code. A new tab in an app that stayed open doesn't see the variable. Another MCP client may not fill in `${...}` at all.
 - **"token is empty"**: the variable exists but is empty, or PowerShell replaced `${GLMCP_TOKEN}` with nothing when you registered. If the variable holds the secret, register again with the `--instance` value in single quotes.
 
 ### "game too old"

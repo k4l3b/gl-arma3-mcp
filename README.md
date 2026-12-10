@@ -2,12 +2,14 @@
 
 > **Using it?** Installing, setting up Arma 3, configuration and troubleshooting are in the **[user guide](docs/user-guide.md)**. It ships as `README.md` in the Release zip and in `@glmcp`. This README is for working on the code.
 
-Bridge between **Claude Code** and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
+Bridge between an **MCP client** and **Arma 3**: Claude runs SQF code in the game (Eden editor, preview or dedicated server) and gets the return value back.
+
+It works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code; other MCP clients are reported to work by the community, but we can't offer much help with them.
 
 Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Code: <https://github.com/k4l3b/gl-arma3-mcp>
 
 ```
-Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──► glmcp_x64.dll (inside Arma) ──► SQF addon (call/spawn)
+MCP client (e.g. Claude Code) ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──► glmcp_x64.dll (inside Arma) ──► SQF addon (call/spawn)
 ```
 
 ## Components
@@ -15,7 +17,7 @@ Claude Code ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──►
 | Piece | What it is |
 |---|---|
 | `@glmcp` (mod) | PBO with the SQF addon + `glmcp_x64.dll` (Rust extension) |
-| `glmcp-arma3-server.exe` | MCP server that Claude Code launches over stdio |
+| `glmcp-arma3-server.exe` | MCP server that an MCP client (e.g. Claude Code) launches over stdio |
 
 | Crate | Builds |
 |---|---|
