@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="640" viewBox="0 0 1000 640" role="img" aria-labelledby="t d">
+  <title id="t">How GravisLudum Arma 3 MCP fits together</title>
+  <desc id="d">An MCP client such as Claude Code starts the MCP server over stdio. The MCP server connects over TCP to the Extension inside each Arma 3 Instance: a Game client on port 9500 and a Dedicated server on port 9501, on the same PC or through an SSH tunnel. Inside each game the Extension hands Execs to the Addon through ExtensionCallback, and the Addon sends results back with callExtension, both in Chunks.</desc>
+  <defs>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#29c4e8"/>
+    </marker>
+    <marker id="aGold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f2b01e"/>
+    </marker>
+    <marker id="aRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#e0565c"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #ece8e1; }
+    .mono { font-family: Consolas, Menlo, "DejaVu Sans Mono", monospace; }
+    .title { font-size: 21px; font-weight: 700; }
+    .head { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+    .name { font-size: 17px; font-weight: 700; }
+    .file { font-size: 13px; }
+    .small { font-size: 12px; fill: #a3abb9; }
+    .lbl { font-size: 12px; }
+    .note { font-size: 13px; fill: #c9cdd5; }
+  </style>
+
+  <rect width="1000" height="640" rx="16" fill="#12151c"/>
+  <text x="30" y="44" class="title">GravisLudum Arma 3 MCP · how it fits together</text>
+
+  <!-- Your PC -->
+  <rect x="30" y="70" width="280" height="450" rx="14" fill="#161b24" stroke="#29c4e8" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="50" y="98" class="head" fill="#29c4e8" style="fill:#29c4e8">YOUR PC</text>
+
+  <rect x="50" y="118" width="240" height="96" rx="10" fill="#10262e" stroke="#29c4e8" stroke-width="1.5"/>
+  <text x="170" y="150" class="name" text-anchor="middle">MCP client</text>
+  <text x="170" y="172" class="small" text-anchor="middle">e.g. Claude Code</text>
+  <text x="170" y="196" class="small" text-anchor="middle">you ask; Claude writes the SQF</text>
+
+  <line x1="170" y1="218" x2="170" y2="316" stroke="#29c4e8" stroke-width="2" marker-start="url(#aCyan)" marker-end="url(#aCyan)"/>
+  <text x="182" y="254" class="lbl mono" style="fill:#29c4e8">stdio · MCP</text>
+  <text x="182" y="272" class="small">execute_sqf, read_rpt,</text>
+  <text x="182" y="288" class="small">get_game_info, …</text>
+
+  <rect x="50" y="320" width="240" height="112" rx="10" fill="#10262e" stroke="#29c4e8" stroke-width="1.5"/>
+  <text x="170" y="352" class="name" text-anchor="middle">MCP server</text>
+  <text x="170" y="374" class="file mono" text-anchor="middle">glmcp-arma3-server.exe</text>
+  <text x="170" y="398" class="small" text-anchor="middle">started by the MCP client</text>
+  <text x="170" y="416" class="small" text-anchor="middle">one --instance per game</text>
+
+  <text x="170" y="470" class="small" text-anchor="middle">connects to the games;</text>
+  <text x="170" y="486" class="small" text-anchor="middle">never listens itself</text>
+
+  <!-- Connections -->
+  <path d="M292,350 C390,350 390,197 486,197" fill="none" stroke="#29c4e8" stroke-width="2" marker-end="url(#aCyan)"/>
+  <text x="390" y="170" class="lbl mono" text-anchor="middle" style="fill:#29c4e8">TCP · 9500</text>
+  <text x="390" y="186" class="small mono" text-anchor="middle">--instance local</text>
+
+  <path d="M292,410 C390,410 390,432 486,432" fill="none" stroke="#29c4e8" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#aCyan)"/>
+  <text x="390" y="458" class="lbl mono" text-anchor="middle" style="fill:#29c4e8">TCP · 9501</text>
+  <text x="390" y="474" class="small mono" text-anchor="middle">--instance server</text>
+  <text x="390" y="492" class="small" text-anchor="middle">remote: SSH tunnel</text>
+  <text x="390" y="508" class="small" text-anchor="middle">+ token</text>
+
+  <!-- Game client -->
+  <rect x="470" y="70" width="500" height="215" rx="14" fill="#1b1a1d" stroke="#f2b01e" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="490" y="98" class="head" style="fill:#f2b01e">ARMA 3 · GAME CLIENT</text>
+  <text x="950" y="98" class="small mono" text-anchor="end">arma3_x64.exe</text>
+  <text x="490" y="118" class="small">Eden, preview, single player, MP host</text>
+
+  <rect x="490" y="135" width="190" height="125" rx="10" fill="#2a2213" stroke="#f2b01e" stroke-width="1.5"/>
+  <text x="585" y="164" class="name" text-anchor="middle">Extension</text>
+  <text x="585" y="185" class="file mono" text-anchor="middle">glmcp_x64.dll</text>
+  <text x="585" y="210" class="lbl mono" text-anchor="middle" style="fill:#f2b01e">127.0.0.1:9500</text>
+  <text x="585" y="230" class="small" text-anchor="middle">listens when</text>
+  <text x="585" y="246" class="small mono" text-anchor="middle">glmcp.toml exists</text>
+
+  <rect x="820" y="135" width="135" height="125" rx="10" fill="#2a1416" stroke="#e0565c" stroke-width="1.5"/>
+  <text x="887" y="164" class="name" text-anchor="middle">Addon</text>
+  <text x="887" y="185" class="file mono" text-anchor="middle">glmcp_main.pbo</text>
+  <text x="887" y="210" class="lbl mono" text-anchor="middle" style="fill:#e0565c">GLMCP_fnc_*</text>
+  <text x="887" y="232" class="small" text-anchor="middle">runs the SQF:</text>
+  <text x="887" y="248" class="small" text-anchor="middle">call or spawn</text>
+
+  <line x1="684" y1="180" x2="814" y2="180" stroke="#f2b01e" stroke-width="2" marker-end="url(#aGold)"/>
+  <text x="749" y="172" class="lbl mono" text-anchor="middle">ExtensionCallback</text>
+  <text x="749" y="196" class="small" text-anchor="middle">Exec, in Chunks</text>
+  <line x1="816" y1="226" x2="686" y2="226" stroke="#e0565c" stroke-width="2" marker-end="url(#aRed)"/>
+  <text x="749" y="218" class="lbl mono" text-anchor="middle">callExtension</text>
+  <text x="749" y="242" class="small" text-anchor="middle">result, in Chunks</text>
+
+  <!-- Dedicated server -->
+  <rect x="470" y="305" width="500" height="215" rx="14" fill="#1b1a1d" stroke="#f2b01e" stroke-opacity="0.55" stroke-width="1.5"/>
+  <text x="490" y="333" class="head" style="fill:#f2b01e">ARMA 3 · DEDICATED SERVER</text>
+  <text x="950" y="333" class="small mono" text-anchor="end">arma3server_x64.exe</text>
+  <text x="490" y="353" class="small">this PC, or another machine</text>
+
+  <rect x="490" y="370" width="190" height="125" rx="10" fill="#2a2213" stroke="#f2b01e" stroke-width="1.5"/>
+  <text x="585" y="399" class="name" text-anchor="middle">Extension</text>
+  <text x="585" y="420" class="file mono" text-anchor="middle">glmcp_x64.dll</text>
+  <text x="585" y="445" class="lbl mono" text-anchor="middle" style="fill:#f2b01e">127.0.0.1:9501</text>
+  <text x="585" y="465" class="small" text-anchor="middle">listens when</text>
+  <text x="585" y="481" class="small mono" text-anchor="middle">glmcp.toml exists</text>
+
+  <rect x="820" y="370" width="135" height="125" rx="10" fill="#2a1416" stroke="#e0565c" stroke-width="1.5"/>
+  <text x="887" y="399" class="name" text-anchor="middle">Addon</text>
+  <text x="887" y="420" class="file mono" text-anchor="middle">glmcp_main.pbo</text>
+  <text x="887" y="445" class="lbl mono" text-anchor="middle" style="fill:#e0565c">GLMCP_fnc_*</text>
+  <text x="887" y="467" class="small" text-anchor="middle">runs the SQF:</text>
+  <text x="887" y="483" class="small" text-anchor="middle">call or spawn</text>
+
+  <line x1="684" y1="415" x2="814" y2="415" stroke="#f2b01e" stroke-width="2" marker-end="url(#aGold)"/>
+  <text x="749" y="407" class="lbl mono" text-anchor="middle">ExtensionCallback</text>
+  <text x="749" y="431" class="small" text-anchor="middle">Exec, in Chunks</text>
+  <line x1="816" y1="461" x2="686" y2="461" stroke="#e0565c" stroke-width="2" marker-end="url(#aRed)"/>
+  <text x="749" y="453" class="lbl mono" text-anchor="middle">callExtension</text>
+  <text x="749" y="477" class="small" text-anchor="middle">result, in Chunks</text>
+
+  <!-- Notes -->
+  <line x1="30" y1="540" x2="970" y2="540" stroke="#2c3442" stroke-width="1"/>
+  <circle cx="38" cy="563" r="4" fill="#29c4e8"/>
+  <text x="52" y="568" class="note">The game listens and the MCP server connects. Without a glmcp.toml the game opens no port.</text>
+  <circle cx="38" cy="589" r="4" fill="#f2b01e"/>
+  <text x="52" y="594" class="note">Listens on 127.0.0.1 only by default. Reach another machine through an SSH tunnel, with a token.</text>
+  <circle cx="38" cy="615" r="4" fill="#e0565c"/>
+  <text x="52" y="620" class="note">A Game client joined to someone else's server never runs Claude's code: use the server's Instance.</text>
+</svg>

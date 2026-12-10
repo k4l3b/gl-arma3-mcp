@@ -22,8 +22,31 @@ It comes in two pieces, and you need both:
 | **The MCP server** (`glmcp-arma3-server.exe`) | A small program your MCP client (e.g. Claude Code) starts on its own. It forwards Claude's requests to the Mod. | On your PC, next to your MCP client |
 
 ```
-MCP client (e.g. Claude Code) ──► glmcp-arma3-server.exe ──(local network port)──► @glmcp inside Arma 3
+ YOUR PC
+ ┌───────────────────────────────┐
+ │ Claude Code                   │  You ask; Claude writes the SQF
+ │ (or another MCP client)       │  and reads what it returned.
+ └───────────────┬───────────────┘
+                 │ starts it, sends SQF, gets results back
+ ┌───────────────▼───────────────┐
+ │ glmcp-arma3-server.exe        │  The MCP server. One --instance
+ │ (the MCP server)              │  per game it talks to.
+ └───────┬───────────────┬───────┘
+         │ port 9500     │ port 9501: same PC, or another
+         │               │ machine through an SSH tunnel
+ ┌───────▼──────────┐  ┌─▼──────────────────────────┐
+ │ ARMA 3 (game)    │  │ ARMA 3 DEDICATED SERVER    │
+ │ Eden, preview,   │  │ arma3server_x64.exe        │
+ │ single player or │  │                            │
+ │ hosting MP       │  │                            │
+ │ ┌──────────────┐ │  │ ┌────────────────────────┐ │
+ │ │ @glmcp       │ │  │ │ @glmcp                 │ │
+ │ │ runs the SQF │ │  │ │ runs the SQF           │ │
+ │ └──────────────┘ │  │ └────────────────────────┘ │
+ └──────────────────┘  └────────────────────────────┘
 ```
+
+One MCP server can talk to your game and a Dedicated server at the same time. A game joined to someone else's server never runs Claude's code (see [nothing runs while joined](#nothing-runs-while-im-joined-to-a-server)).
 
 > **Security:** this lets a program run any code inside your game. By default it only accepts connections from your own PC (`127.0.0.1`). Never open its port to the network or the Internet. To reach another machine, use the SSH recipe under [Extended options](#another-machine-over-ssh).
 

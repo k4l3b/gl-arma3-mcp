@@ -8,9 +8,15 @@ It works with any MCP client that can start a local (stdio) MCP server. It is de
 
 Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Code: <https://github.com/k4l3b/gl-arma3-mcp>
 
-```
-MCP client (e.g. Claude Code) ──stdio (MCP)──► glmcp-arma3-server.exe ──TCP──► glmcp_x64.dll (inside Arma) ──► SQF addon (call/spawn)
-```
+## How it fits together
+
+![An MCP client starts the MCP server over stdio; the MCP server connects over TCP to the Extension in each Arma 3 Instance, a Game client on 9500 and a Dedicated server on 9501, and the Extension and the Addon exchange Execs and results in Chunks](docs/img/architecture.svg)
+
+One Exec, from the MCP client to the Addon and back:
+
+![execute_sqf goes from the MCP client to the MCP server over stdio, to the Extension over TCP, to the Addon through ExtensionCallback; the Addon runs it with call or spawn and the result comes back through callExtension, the Extension and the MCP server](docs/img/exec-sequence.svg)
+
+Both images are hand-written SVG: edit the text in them directly, and keep them on their own dark background so they read the same in GitHub's light and dark themes.
 
 ## Components
 
