@@ -4,6 +4,8 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+## 0.1.0-rc.5 - 2026-12-09
+
 ### Added
 
 - Releases are signed: `@glmcp\keys\` holds a key for servers that check signatures, and the Addon its signature. Each Release has its own key, named after its version: `glmcp_<x.y.z>.0.bikey` for a final, `glmcp_rc<N>_<x.y.z>.0.bikey` for a Release candidate. What a server admin does with it: the user guide's "For server admins: signature checks".
