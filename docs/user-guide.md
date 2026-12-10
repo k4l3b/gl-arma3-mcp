@@ -43,8 +43,8 @@ In the Arma 3 Launcher:
 
 1. **Mods**: enable "GravisLudum Arma 3 MCP" (Workshop), or click **Local mod** (the folder icon with a `+`) and pick the `@glmcp` folder from the zip.
 2. **Parameters**:
-   - **No Pause: on (required).** Without it, the Eden editor, its preview and single player pause as soon as the game window loses focus, and that is every time you switch to Claude Code. Quick code still runs, but anything that waits on game time (`sleep`, a trigger, a moving unit) stands still until you click back into the game, so Claude's request times out. Multiplayer never pauses.
    - **No Logs: off (required).** With No Logs the game writes no script errors to its log (the RPT), so Claude goes blind: it can't see why its code failed.
+   - **No Pause: on (required).** Without it, the Eden editor, its preview and single player pause as soon as the game window loses focus, and that is every time you switch to Claude Code. Quick code still runs, but anything that waits on game time (`sleep`, a trigger, a moving unit) stands still until you click back into the game, so Claude's request times out. Multiplayer never pauses.
    - **BattlEye: off.** The Extension is not on BattlEye's whitelist, so BattlEye blocks it.
 
 Command-line equivalents are under [Launch parameters](#launch-parameters).
@@ -139,8 +139,8 @@ If you start Arma 3 from a shortcut or script instead of the Launcher:
 | Launcher | Command line |
 |---|---|
 | Mods → GravisLudum Arma 3 MCP | `-mod=<path>\@glmcp` |
-| No Pause: on | `-noPause` |
 | No Logs: off | leave out `-noLogs` |
+| No Pause: on | `-noPause` |
 | BattlEye: off | start `arma3_x64.exe`, not `arma3battleye.exe` |
 
 Optional, both useful to Claude:
