@@ -33,9 +33,11 @@ MCP client (e.g. Claude Code) ──► glmcp-arma3-server.exe ──(local netw
 
 | You need | Where to get it |
 |---|---|
-| **Claude Code** (or another MCP client) | Anthropic's install guide: <https://code.claude.com/docs/en/setup>. Sign in once by running `claude` in a terminal. For another MCP client, follow its own install guide. |
+| **Claude Code** (or another MCP client) | Anthropic's install guide: <https://code.claude.com/docs/en/setup>. Sign in once by running `claude` in a terminal. Another MCP client: see below the table. |
 | **The Mod** | Subscribe on Steam Workshop ("GravisLudum Arma 3 MCP"), or take the `@glmcp` folder from the Release zip. |
 | **The MCP server** | `glmcp-arma3-server.exe` from the latest GitHub Release: <https://github.com/k4l3b/gl-arma3-mcp/releases/latest>. Workshop does not include it. Put it in a folder that stays put, e.g. `C:\Tools\glmcp\`. |
+
+This guide doesn't cover installing your MCP client or signing in to it: follow the client's own documentation. For Claude Code, that is Anthropic's official guide: <https://code.claude.com/docs/en/setup>.
 
 Requirements: Windows x64 and Arma 3 2.22 or later.
 
@@ -317,6 +319,10 @@ A `spawn`ed script ended with an uncaught `throw`, and the engine is now breakin
 ### Kicked by BattlEye, or the Extension doesn't load
 
 BattlEye blocks the Extension. Start the game with BattlEye off; a Dedicated server needs `BattlEye = 0;` in `server.cfg`.
+
+### Claude Code won't install, sign in or start
+
+That is outside this project, and this guide has no install steps of its own. Follow Anthropic's official documentation: the setup guide at <https://code.claude.com/docs/en/setup> and its troubleshooting page at <https://code.claude.com/docs/en/troubleshooting>. For another MCP client, see that client's own documentation. Once `claude` starts and you are signed in, carry on from [step 4](#4-register-the-mcp-server-in-claude-code).
 
 ### Still stuck?
 
