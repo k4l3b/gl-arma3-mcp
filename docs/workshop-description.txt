@@ -10,8 +10,8 @@ Let [b]Claude Code[/b] run SQF in your live Arma 3 game (the Eden editor, a prev
 
 [h2]Before you start[/h2]
 [list]
-[*][b]No Logs off[/b]: Claude reads script errors from the game's log.
-[*][b]No Pause on[/b] in the Launcher's Parameters: without it the game pauses whenever you switch to Claude Code, and Claude's code that waits (sleep) times out.
+[*][b]No Logs off[/b] in the Launcher's Parameters: Claude reads script errors from the game's log.
+[*][b]No Pause on[/b]: without it the game pauses whenever you switch to Claude Code, and Claude's code that waits (sleep) times out.
 [*][b]BattlEye off[/b]: the Extension is not whitelisted.
 [*]The Mod does nothing until you create a [i]glmcp.toml[/i] file (copy [i]glmcp.example.toml[/i] from the Mod folder into the game directory).
 [/list]
