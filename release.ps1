@@ -290,7 +290,8 @@ try {
     $modItems = @(Get-ChildItem $outDir)
 
     # Every binary that ships must carry this version in its version resource.
-    foreach ($bin in 'target\release\glmcp-arma3-server.exe', '.hemttout\release\glmcp_x64.dll') {
+    # Both ship inside the Mod (ADR-0013): check the copies HEMTT put there.
+    foreach ($bin in '.hemttout\release\glmcp-arma3-server.exe', '.hemttout\release\glmcp_x64.dll') {
         $found = (Get-Item (Join-Path $PSScriptRoot $bin)).VersionInfo.ProductVersion
         if ($found -ne $ver.Text) { Fail "$bin reports version '$found', not '$($ver.Text)': stale build" }
     }
@@ -314,7 +315,6 @@ try {
     $mod = Join-Path $stage '@glmcp'
     New-Item -ItemType Directory -Force $mod | Out-Null
     $modItems | ForEach-Object { Copy-Item -Recurse $_.FullName $mod }
-    Copy-Item (Join-Path $PSScriptRoot 'target\release\glmcp-arma3-server.exe') $stage
     # The user guide build.ps1 put in its unsigned Mod; the repo README is for contributors.
     Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $stage
     Copy-Item (Join-Path $PSScriptRoot '.hemttout\build\README.md') $mod
@@ -328,6 +328,9 @@ try {
     # The key and signatures must reach the zip exactly as checked, with no private key.
     $why = Test-SignedMod $mod $authority
     if ($why) { Fail "staged @glmcp: $why" }
+    # The MCP server travels only inside @glmcp (ADR-0013), so Workshop and the zip carry the same Mod.
+    if (-not (Test-Path -PathType Leaf (Join-Path $mod 'glmcp-arma3-server.exe'))) { Fail 'staged @glmcp has no glmcp-arma3-server.exe' }
+    if (Test-Path (Join-Path $stage 'glmcp-arma3-server.exe')) { Fail 'glmcp-arma3-server.exe must not be at the zip root' }
     # ZipFile.CreateFromDirectory on .NET Framework writes '\' separators; zip entries need '/'.
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
