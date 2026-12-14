@@ -213,7 +213,7 @@ If you start Arma 3 from a shortcut or script instead of the Launcher:
 
 | Launcher | Command line |
 |---|---|
-| Mods → GravisLudum Arma 3 MCP | `-mod=<the Mod's folder>` ([Get the pieces](#1-get-the-pieces)): `...\steamapps\workshop\content\107410\<publishedid>` on Workshop, `<path>\@glmcp` with the zip. In double quotes if it has spaces. |
+| Mods → GravisLudum Arma 3 MCP | `-mod=<the Mod's folder>` ([step 1](#1-get-the-pieces)). If the path has spaces, quote the whole parameter: `"-mod=C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>"` |
 | No Logs: off | leave out `-noLogs` |
 | No Pause: on | `-noPause` |
 | BattlEye: off | start `arma3_x64.exe`, not `arma3battleye.exe` |
@@ -267,7 +267,7 @@ For several games with different tokens, use one variable each (e.g. `GLMCP_TOKE
 
 ### For server admins: signature checks
 
-Every Release and Release candidate is signed with its own key, which ships in the `keys\` folder inside the Mod's folder ([Get the pieces](#1-get-the-pieces)): `@glmcp\keys\` with the zip. The key file is named after the version: `glmcp_0.2.0.0.bikey` for 0.2.0, `glmcp_rc1_0.2.0.0.bikey` for 0.2.0-rc.1.
+Every Release and Release candidate is signed with its own key, which ships in the `keys\` folder inside the Mod's folder ([step 1](#1-get-the-pieces)). The key file is named after the version: `glmcp_0.2.0.0.bikey` for 0.2.0, `glmcp_rc1_0.2.0.0.bikey` for 0.2.0-rc.1.
 
 - The key matters only on a server that runs with BattlEye off and checks signatures (`verifySignatures = 2;` in `server.cfg`), when players join with `@glmcp` loaded. A player with `@glmcp` loaded can't join a BattlEye server at all (see [BattlEye](#kicked-by-battleye-or-the-extension-doesnt-load)).
 - To admit it, copy the `.bikey` from the Mod's `keys\` folder into the server's `keys\` folder.

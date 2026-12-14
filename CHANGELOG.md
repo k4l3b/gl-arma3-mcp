@@ -7,7 +7,7 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 ### Changed
 
 - The MCP server (`glmcp-arma3-server.exe`) now ships inside `@glmcp`, next to `glmcp_x64.dll`, so a Steam Workshop subscription is the whole install and Steam updates the Mod and the MCP server together. The Release zip carries it only there, no longer at its root. Register it again by its path inside the Mod (see the user guide's "Get the pieces"), and restart Claude Code and the game after Steam updates the Mod.
-- The user guide names "the Mod's folder" for Workshop users too: where to copy `glmcp.example.toml` from, the `-mod=` path, and where the server key (`keys\`) is now give the Workshop folder (`...\steamapps\workshop\content\107410\<publishedid>`) as well as `@glmcp` from the zip. The Mod's description in the Launcher no longer sends you to GitHub for the MCP server: it is in the Mod folder.
+- The user guide no longer sends Workshop users looking for an `@glmcp` folder. It names "the Mod's folder" once in "Get the pieces" (`...\steamapps\workshop\content\107410\<publishedid>` on Workshop, `@glmcp` from the zip) and uses it for copying `glmcp.example.toml`, the `-mod=` path and the signing key in `keys\`. The Mod's description in the Launcher no longer sends you to GitHub for the MCP server: it is in the Mod's folder.
 - The user guide's "What it is" draws how the pieces connect: Claude Code, the MCP server, and your game on port 9500 or a Dedicated server on port 9501 (same PC or through an SSH tunnel), each running `@glmcp`.
 
 ## 0.1.0-rc.5 - 2026-12-09
