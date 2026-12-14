@@ -37,4 +37,6 @@ This lets a program run any code inside your game. By default it only accepts co
 
 Windows x64 and Arma 3 2.22 or later. MIT licence.
 
-Code, Releases and issues: [github.com/k4l3b/gl-arma3-mcp](https://github.com/k4l3b/gl-arma3-mcp)
+Code and Releases: [github.com/k4l3b/gl-arma3-mcp](https://github.com/k4l3b/gl-arma3-mcp)
+
+Questions and bug reports: the comments on the [Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3856204598) ([what to include](https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md#still-stuck))

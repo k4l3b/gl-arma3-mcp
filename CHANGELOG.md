@@ -11,6 +11,7 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 ### Changed
 
 - The Extension (`glmcp_x64.dll`) and the MCP server no longer contain folder paths from the machine that built them (panic messages named its user folder).
+- Report problems and ask questions in the comments on the Mod's Steam Workshop page, not in GitHub issues: those are now open to the project's collaborators only, though anyone can still read them. The user guide's "Still stuck?" says what to include.
 - The user guide gives the Mod's exact Workshop folder, `steamapps\workshop\content\107410\3856204598`, so its `claude mcp add` commands work as written on Steam's default library. With another library, change the start of the path; with the zip, use your `@glmcp` folder.
 
 ## 0.1.0-rc.6 - 2026-12-14
