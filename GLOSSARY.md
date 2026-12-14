@@ -101,7 +101,7 @@ _Avoid_: password, key
 ## Releasing
 
 **Release**:
-A frozen, versioned bundle of the Mod and the MCP server, identified by a version such as `0.2.0`, that is never changed after it is published.
+A frozen, versioned bundle of the Mod (with the MCP server inside), identified by a version such as `0.2.0`, that is never changed after it is published.
 _Avoid_: build, drop, deploy
 
 **Release candidate**:
