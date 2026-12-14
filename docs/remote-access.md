@@ -175,11 +175,11 @@ ssh -N arma-server
 
 ## 6. Register the server in Claude Code (on your PC)
 
-Put the server's `token` in the `GLMCP_TOKEN` environment variable, as described in [Keeping the token out of your Claude Code config](user-guide.md#keeping-the-token-out-of-your-claude-code-config), so it stays out of Claude Code's config. Then register, with the `--instance` value in **single quotes**:
+Put the server's `token` in the `GLMCP_TOKEN` environment variable, as described in [Keeping the token out of your Claude Code config](user-guide.md#keeping-the-token-out-of-your-claude-code-config), so it stays out of Claude Code's config. Then register, with the `--instance` value in **single quotes**. The MCP server is `glmcp-arma3-server.exe` inside the Mod (see the user guide's [Get the pieces](user-guide.md#1-get-the-pieces)): the command below uses the Workshop path. If this PC has no Arma 3, take the `@glmcp` folder from the Release zip, put it in a folder that stays put, and use the exe's path in it instead, e.g. `"C:\Arma3Mods\@glmcp\glmcp-arma3-server.exe"`.
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
 
 With another MCP client, register the same command and arguments as in the user guide's [Other MCP clients](user-guide.md#other-mcp-clients), with the `--instance` values above (no single quotes needed in a JSON file). Check whether your MCP client fills in `${GLMCP_TOKEN}` (see [Keeping the token out of your Claude Code config](user-guide.md#keeping-the-token-out-of-your-claude-code-config)).
@@ -209,7 +209,7 @@ ssh -N -o ServerAliveInterval=30 -L 19501:127.0.0.1:9501 user@server
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501 --instance 'remote=127.0.0.1:19501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501 --instance 'remote=127.0.0.1:19501,token=${GLMCP_TOKEN}'
 ```
 
 If your local server also has a `token`, give each one its own variable (e.g. `GLMCP_TOKEN_REMOTE` for this one). Run the checks of step 7 on `remote`.

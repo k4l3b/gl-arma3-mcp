@@ -13,6 +13,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Arma 3 64-bit loads "<name>_x64.dll" for callExtension "<name>".
 Copy-Item -Force target\release\glmcp_arma3_extension.dll glmcp_x64.dll
+# The MCP server ships inside the Mod (ADR-0013); HEMTT's [files] include reads from the project root.
+Copy-Item -Force target\release\glmcp-arma3-server.exe glmcp-arma3-server.exe
 
 # Mod art for the Launcher and menus (mod.cpp). HEMTT's own PAA conversion only covers addons/.
 # The converter refuses to overwrite (and still exits 0), so stale art would ship: delete it first.
@@ -29,5 +31,4 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Copy-Item -Force docs\user-guide.md .hemttout\build\README.md
 
 Write-Host ""
-Write-Host "Mod:        $PSScriptRoot\.hemttout\build"
-Write-Host "MCP server: $PSScriptRoot\target\release\glmcp-arma3-server.exe"
+Write-Host "Mod (with the MCP server inside): $PSScriptRoot\.hemttout\build"
