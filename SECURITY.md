@@ -12,7 +12,7 @@ Include what you can of:
 - the setup: Game client or Dedicated server, and the `bind` and `token` settings in `glmcp.toml` (never the token itself);
 - the steps to reproduce, and what an attacker gains.
 
-You get an answer within a week. Once a fix is released, the advisory is published, with credit to you if you want it.
+Reports are answered as soon as possible. Once a fix is released, the advisory is published, with credit to you if you want it.
 
 ## Supported versions
 
