@@ -63,7 +63,7 @@ This guide doesn't cover installing your MCP client: follow the client's own doc
 
 Where the Mod lands is **the Mod's folder**; the rest of this guide calls it that. There is no separate download for the MCP server: it is `glmcp-arma3-server.exe` in the Mod's folder, and you need that file's full path in [step 4](#4-register-the-mcp-server-in-claude-code). The Mod's folder is:
 
-- **Workshop**: Steam keeps the Mod in `<Steam library>\steamapps\workshop\content\107410\<publishedid>\`. With Steam's default library that is `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\`. `<publishedid>` is the number at the end of the Mod's Workshop page address (`...?id=<publishedid>`). To find the library, open Steam → right-click Arma 3 → *Manage* → *Browse local files*: that opens `<Steam library>\steamapps\common\Arma 3`, two folders below `steamapps`. The path stays the same across updates; it moves only if you move Arma 3 to another library. Use this folder, not the Launcher's `!Workshop` folder.
+- **Workshop**: Steam keeps the Mod in `<Steam library>\steamapps\workshop\content\107410\3856204598\`. With Steam's default library that is `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\`. To find the library, open Steam → right-click Arma 3 → *Manage* → *Browse local files*: that opens `<Steam library>\steamapps\common\Arma 3`, two folders below `steamapps`. The path stays the same across updates; it moves only if you move Arma 3 to another library. Use this folder, not the Launcher's `!Workshop` folder.
 - **Release zip**: the `@glmcp` folder where you put it, e.g. `C:\Arma3Mods\@glmcp\`.
 
 Requirements: Windows x64 and Arma 3 2.22 or later.
@@ -85,7 +85,7 @@ Command-line equivalents are under [Launch parameters](#launch-parameters).
 For safety, the Mod does nothing and opens no port until it finds a file called `glmcp.toml`.
 
 1. Open the **game directory**, the folder holding `arma3_x64.exe` (Steam → right-click Arma 3 → *Manage* → *Browse local files*).
-2. Copy `glmcp.example.toml` from the Mod's folder ([step 1](#1-get-the-pieces): the `107410\<publishedid>` folder on Workshop, `@glmcp` with the zip) into the game directory and rename the copy to `glmcp.toml`.
+2. Copy `glmcp.example.toml` from the Mod's folder ([step 1](#1-get-the-pieces): the `107410\3856204598` folder on Workshop, `@glmcp` with the zip) into the game directory and rename the copy to `glmcp.toml`.
 
 That's all: the defaults are right for one PC. Every setting is commented in the file and described under [`glmcp.toml` settings](#glmcptoml-settings).
 
@@ -95,10 +95,10 @@ The game directory is the best place because Mod updates never touch it. With th
 
 ### 4. Register the MCP server in Claude Code
 
-**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with the path to `glmcp-arma3-server.exe` from [step 1](#1-get-the-pieces): replace `<publishedid>` with the Mod's number, and the start of the path too if your Steam library is elsewhere. Keep the double quotes: the path has spaces.
+**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with the path to `glmcp-arma3-server.exe` from [step 1](#1-get-the-pieces): if your Steam library is elsewhere, replace the start of the path, up to `steamapps`. Keep the double quotes: the path has spaces.
 
 ```powershell
-claude mcp add -s user arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
+claude mcp add -s user arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
 ```
 
 With the Release zip, the path is that of your `@glmcp` folder, e.g. `"C:\Arma3Mods\@glmcp\glmcp-arma3-server.exe"`. The examples below use the Workshop path.
@@ -108,7 +108,7 @@ With the Release zip, the path is that of your `@glmcp` folder, e.g. `"C:\Arma3M
 **For a single folder**, leave out `-s user` and run the command in a terminal opened **in the folder you will start Claude Code in**:
 
 ```powershell
-claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
 ```
 
 This registers it for **that folder** only: the `arma3` tools are available whenever you start Claude Code there, and not in other folders. A new mission is a new folder, so you would have to register again in each one.
@@ -119,7 +119,7 @@ Either way, Claude Code starts the MCP server itself whenever it needs it. The r
 
 Any MCP client that can start a local MCP server over **stdio** can use it. Register it in your MCP client's settings with:
 
-- **Command**: the full path to `glmcp-arma3-server.exe` in the Mod's folder ([step 1](#1-get-the-pieces)), e.g. `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe`.
+- **Command**: the full path to `glmcp-arma3-server.exe` in the Mod's folder ([step 1](#1-get-the-pieces)), e.g. `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe`.
 - **Arguments**: `--instance local=127.0.0.1:9500`, plus any other [MCP server options](#mcp-server-options).
 - **Transport**: stdio.
 
@@ -129,7 +129,7 @@ Most MCP clients take it in a JSON file shaped like this (the usual shape; check
 {
   "mcpServers": {
     "arma3": {
-      "command": "C:\\Program Files (x86)\\Steam\\steamapps\\workshop\\content\\107410\\<publishedid>\\glmcp-arma3-server.exe",
+      "command": "C:\\Program Files (x86)\\Steam\\steamapps\\workshop\\content\\107410\\3856204598\\glmcp-arma3-server.exe",
       "args": ["--instance", "local=127.0.0.1:9500"]
     }
   }
@@ -213,7 +213,7 @@ If you start Arma 3 from a shortcut or script instead of the Launcher:
 
 | Launcher | Command line |
 |---|---|
-| Mods → GravisLudum Arma 3 MCP | `-mod=<the Mod's folder>` ([step 1](#1-get-the-pieces)). If the path has spaces, quote the whole parameter: `"-mod=C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>"` |
+| Mods → GravisLudum Arma 3 MCP | `-mod=<the Mod's folder>` ([step 1](#1-get-the-pieces)). If the path has spaces, quote the whole parameter: `"-mod=C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598"` |
 | No Logs: off | leave out `-noLogs` |
 | No Pause: on | `-noPause` |
 | BattlEye: off | start `arma3_x64.exe`, not `arma3battleye.exe` |
@@ -235,7 +235,7 @@ The Mod only listens while a mission runs, so a server nobody has joined needs a
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
 ```
 
 Claude then picks the `server` instance for server-side code. When your game joins that server, the game itself stops running Claude's code: a client joined to a server never does (see [nothing runs while joined](#nothing-runs-while-im-joined-to-a-server)). Use the `server` instance.
@@ -246,7 +246,7 @@ Keep `bind = "127.0.0.1"` on the server, set a `token` in its `glmcp.toml`, and 
 
 ```powershell
 ssh -N -L 9501:127.0.0.1:9501 user@server
-claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
 
 The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature). `GLMCP_TOKEN` holds the server's token; set it up as described next.
