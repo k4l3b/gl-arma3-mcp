@@ -18,7 +18,8 @@ $exe = Join-Path $bin 'glmcp-arma3-server.exe'
 $instances = @('--instance', 'local=127.0.0.1:9500')
 if ($Mode -eq 'dedicated') { $instances += @('--instance', 'server=127.0.0.1:9501') }
 
-cargo build --release -p glmcp-server
+. (Join-Path $PSScriptRoot 'remap-paths.ps1')
+Invoke-WithRemappedPaths { cargo build --release -p glmcp-server }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 New-Item -ItemType Directory -Force $bin | Out-Null

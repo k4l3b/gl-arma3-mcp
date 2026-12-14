@@ -8,7 +8,8 @@ if (-not (Get-Command hemtt -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
-cargo build --release -p glmcp-arma3-extension -p glmcp-server
+. (Join-Path $PSScriptRoot 'remap-paths.ps1')
+Invoke-WithRemappedPaths { cargo build --release -p glmcp-arma3-extension -p glmcp-server }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Arma 3 64-bit loads "<name>_x64.dll" for callExtension "<name>".

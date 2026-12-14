@@ -294,6 +294,16 @@ try {
     foreach ($bin in '.hemttout\release\glmcp-arma3-server.exe', '.hemttout\release\glmcp_x64.dll') {
         $found = (Get-Item (Join-Path $PSScriptRoot $bin)).VersionInfo.ProductVersion
         if ($found -ne $ver.Text) { Fail "$bin reports version '$found', not '$($ver.Text)': stale build" }
+        # Nor may it name the build machine: the user folder or this clone (build.ps1 remaps them).
+        # Latin-1 maps every byte to one char, so narrow strings match as is and UTF-16 ones with a NUL after each char.
+        $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $bin)))
+        foreach ($local in $env:USERPROFILE, $PSScriptRoot) {
+            foreach ($form in $local, ($local.ToCharArray() -join "`0")) {
+                if ($bytes.IndexOf($form, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    Fail "$bin contains the local path ${local}: build.ps1 did not remap it (remap-paths.ps1)"
+                }
+            }
+        }
     }
 
     Write-Host '== third-party notices' -ForegroundColor Cyan
