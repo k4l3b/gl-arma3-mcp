@@ -23,6 +23,8 @@ After Steam updates this Mod, restart Claude Code and the game: what is already 
 [b]Setup guide (install, configuration, troubleshooting):[/b] [url=https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md]github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md[/url]
 The same guide ships as README.md inside the Mod folder.
 
+[b]Questions and bug reports:[/b] post them in this page's comments, with the Mod's version and the lines around the problem from the game's RPT (the guide's "Still stuck?" lists what helps). Never post your token.
+
 [b]Security:[/b] this lets a program run any code inside your game. By default it only accepts connections from your own PC. Never open its port to the network.
 
 Windows x64, Arma 3 2.22 or later. MIT licence.

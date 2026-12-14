@@ -99,7 +99,7 @@ The Website page (<https://gravisludum.net.ar/gravisludum-arma-3-mcp/>) is also 
 
 ## Tester reports
 
-Testers report through the community channel. Each report is filed as a GitHub issue with a `Found in: <version>` line (see `docs/agents/issue-tracker.md`).
+Users and testers report in the comments of the Workshop item, `3856204598`: issues and pull requests are open to collaborators only, so that no outsider's text reaches the agent skills that read issues. A collaborator files each report as a GitHub issue with a `Found in: <version>` line, written in their own words (see `docs/agents/issue-tracker.md`, "Found in").
 
 ## When collaborators join
 

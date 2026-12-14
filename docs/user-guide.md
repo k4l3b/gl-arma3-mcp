@@ -359,14 +359,16 @@ That is outside this project, and this guide has no install steps of its own. Fo
 
 ### Still stuck?
 
-Open an issue at <https://github.com/k4l3b/gl-arma3-mcp/issues> and attach:
+Post a comment on the Mod's Steam Workshop page, <https://steamcommunity.com/sharedfiles/filedetails/?id=3856204598>, with the Mod's version and what you did. Steam comments take text only, so paste the lines around the problem from:
 
 - the game's RPT (`%LOCALAPPDATA%\Arma 3`, or the server's `-profiles=` folder);
 - the Mod's log, if `log_dir` is set in `glmcp.toml`;
 - the MCP server's log, if registered with `--log-dir`;
 - what `get_game_info` returned, if it returns anything.
 
-The Mod's and the MCP server's logs never contain your SQF code, its results or the token. The RPT holds whatever your mission writes to it, so look it over before posting.
+The Mod's and the MCP server's logs never contain your SQF code, its results or the token. The RPT holds whatever your mission writes to it, so look it over before posting. Workshop comments are public: never post your `token`.
+
+Issues on GitHub are open to the project's maintainers only. You can still read them, at <https://github.com/k4l3b/gl-arma3-mcp/issues>, to see whether a problem is already known. A security problem goes neither there nor in a comment: see <https://github.com/k4l3b/gl-arma3-mcp/blob/main/SECURITY.md>.
 
 ## Known limitations
 
