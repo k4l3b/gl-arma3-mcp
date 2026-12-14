@@ -95,7 +95,7 @@ The game directory is the best place because Mod updates never touch it. With th
 
 ### 4. Register the MCP server in Claude Code
 
-**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with the path to `glmcp-arma3-server.exe` from [step 1](#1-get-the-pieces) (keep the double quotes: the path has spaces):
+**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with the path to `glmcp-arma3-server.exe` from [step 1](#1-get-the-pieces): replace `<publishedid>` with the Mod's number, and the start of the path too if your Steam library is elsewhere. Keep the double quotes: the path has spaces.
 
 ```powershell
 claude mcp add -s user arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
