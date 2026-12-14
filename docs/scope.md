@@ -13,7 +13,7 @@ From Claude Code, Claude writes SQF, runs it in a live Instance (Eden editor, pr
 3. **Both Modes**: `call` (immediate) and `spawn` (may `sleep`/`waitUntil`; waits until it finishes or times out).
 4. **Feedback**: the return value plus bridge errors (timeout, not connected, unauthorized…), and the Instance's RPT.
 5. **Shareable**: the Mod will be shared, so defaults are safe from day one.
-6. **Distributed**: final Releases ship as a GitHub Release (Mod plus MCP server) and the Mod also on Steam Workshop; Release candidates ship on GitHub only. Every Release and Release candidate is signed with its own key, shipped in `@glmcp/keys/` (ADR-0012).
+6. **Distributed**: final Releases ship as a GitHub Release and on Steam Workshop, both carrying the same Mod with the MCP server inside (ADR-0013); Release candidates ship on GitHub only. Every Release and Release candidate is signed with its own key, shipped in `@glmcp/keys/` (ADR-0012).
 
 ## Non-goals (for now)
 

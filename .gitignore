@@ -7,8 +7,9 @@
 *.hemttprivatekey
 *.biprivatekey
 
-# Extension DLL copied by build.ps1 and local (opt-in) config
+# Extension DLL and MCP server copied by build.ps1, and local (opt-in) config
 /glmcp_x64.dll
+/glmcp-arma3-server.exe
 /glmcp.toml
 
 # Mod art converted from art/*.png by build.ps1

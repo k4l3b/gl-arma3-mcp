@@ -4,11 +4,13 @@ Let [b]Claude Code[/b], or another MCP client, run SQF in your live Arma 3 game 
 
 It works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code; other MCP clients are reported to work by the community, but we can't offer much help with them.
 
-[h2]You need two pieces[/h2]
+[h2]Both pieces are in this Mod[/h2]
+Subscribing is the whole install, and Steam updates both pieces together:
 [list]
-[*][b]This Mod[/b] (Addon + Extension), which runs Claude's requests inside the game.
-[*][b]The MCP server[/b] ([i]glmcp-arma3-server.exe[/i]), which your MCP client (e.g. Claude Code) starts on its own. It is [b]not[/b] included here: download it from the latest GitHub Release: [url=https://github.com/k4l3b/gl-arma3-mcp/releases/latest]github.com/k4l3b/gl-arma3-mcp/releases/latest[/url]
+[*][b]The Addon and Extension[/b], which run Claude's requests inside the game.
+[*][b]The MCP server[/b] ([i]glmcp-arma3-server.exe[/i], in this Mod's folder), which your MCP client (e.g. Claude Code) starts on its own. Register it by its path: [i]<Steam library>\steamapps\workshop\content\107410\<this item's id>\glmcp-arma3-server.exe[/i] (the setup guide below shows how).
 [/list]
+Let Steam update this Mod with Claude Code and Arma 3 closed: Windows won't let it replace files that are in use ("content file locked").
 
 [h2]Before you start[/h2]
 [list]

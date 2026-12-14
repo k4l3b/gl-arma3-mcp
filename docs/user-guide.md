@@ -14,12 +14,12 @@ Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · This guide onli
 
 ## What it is
 
-It comes in two pieces, and you need both:
+It works in two pieces, and both ship together in the Mod (`@glmcp`):
 
 | Piece | What it does | Where it runs |
 |---|---|---|
-| **The Mod** (`@glmcp`) | An Addon (SQF) plus an Extension (`glmcp_x64.dll`). It listens for Claude's requests and runs them in the game. | Inside Arma 3 |
-| **The MCP server** (`glmcp-arma3-server.exe`) | A small program your MCP client (e.g. Claude Code) starts on its own. It forwards Claude's requests to the Mod. | On your PC, next to your MCP client |
+| **The Addon and Extension** (`addons\`, `glmcp_x64.dll`) | They listen for Claude's requests and run them in the game. | Inside Arma 3 |
+| **The MCP server** (`glmcp-arma3-server.exe`) | A small program your MCP client (e.g. Claude Code) starts on its own, from the Mod's folder. It forwards Claude's requests to the game. | On your PC, started by your MCP client |
 
 ```
  YOUR PC
@@ -57,10 +57,14 @@ One MCP server can talk to your game and a Dedicated server at the same time. A 
 | You need | Where to get it |
 |---|---|
 | **Claude Code** (or another MCP client) | Its own install guide, linked below the table. |
-| **The Mod** | Subscribe on Steam Workshop ("GravisLudum Arma 3 MCP"), or take the `@glmcp` folder from the Release zip. |
-| **The MCP server** | `glmcp-arma3-server.exe` from the latest GitHub Release: <https://github.com/k4l3b/gl-arma3-mcp/releases/latest>. Workshop does not include it. Put it in a folder that stays put, e.g. `C:\Tools\glmcp\`. |
+| **The Mod**, with the MCP server inside | Subscribe on Steam Workshop ("GravisLudum Arma 3 MCP"), or take the `@glmcp` folder from the Release zip and put it in a folder that stays put. |
 
 This guide doesn't cover installing your MCP client: follow the client's own documentation. For Claude Code, that is Anthropic's official guide: <https://code.claude.com/docs/en/setup>. Once it is installed, sign in once by running `claude` in a terminal.
+
+There is no separate download for the MCP server: it is `glmcp-arma3-server.exe` in the Mod's folder. You need that file's full path in [step 4](#4-register-the-mcp-server-in-claude-code):
+
+- **Workshop**: Steam keeps the Mod in `<Steam library>\steamapps\workshop\content\107410\<publishedid>\`. With Steam's default library that is `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\`. `<publishedid>` is the number at the end of the Mod's Workshop page address (`...?id=<publishedid>`). To find the library, open Steam → right-click Arma 3 → *Manage* → *Browse local files*: that opens `<Steam library>\steamapps\common\Arma 3`, two folders below `steamapps`. The path stays the same across updates; it moves only if you move Arma 3 to another library. Use this folder, not the Launcher's `!Workshop` folder.
+- **Release zip**: the `@glmcp` folder where you put it, e.g. `C:\Arma3Mods\@glmcp\`.
 
 Requirements: Windows x64 and Arma 3 2.22 or later.
 
@@ -91,18 +95,20 @@ The game directory is the best place because Mod updates never touch it. With th
 
 ### 4. Register the MCP server in Claude Code
 
-**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with your own folder in place of `C:\Tools\glmcp`:
+**For mission making, register it for your Windows user.** Open a terminal (PowerShell or Command Prompt) and run, with the path to `glmcp-arma3-server.exe` from [step 1](#1-get-the-pieces) (keep the double quotes: the path has spaces):
 
 ```powershell
-claude mcp add -s user arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+claude mcp add -s user arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
 ```
+
+With the Release zip, the path is that of your `@glmcp` folder, e.g. `"C:\Arma3Mods\@glmcp\glmcp-arma3-server.exe"`. The examples below use the Workshop path.
 
 `-s user` makes the `arma3` tools available in **every Claude Code session, whatever folder you start it in**. You start Claude Code in your mission's folder (see [Check that it works](#5-check-that-it-works)), and every mission is its own folder, so this way you register once for all of them.
 
 **For a single folder**, leave out `-s user` and run the command in a terminal opened **in the folder you will start Claude Code in**:
 
 ```powershell
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500
 ```
 
 This registers it for **that folder** only: the `arma3` tools are available whenever you start Claude Code there, and not in other folders. A new mission is a new folder, so you would have to register again in each one.
@@ -113,7 +119,7 @@ Either way, Claude Code starts the MCP server itself whenever it needs it. The r
 
 Any MCP client that can start a local MCP server over **stdio** can use it. Register it in your MCP client's settings with:
 
-- **Command**: the full path to `glmcp-arma3-server.exe`, e.g. `C:\Tools\glmcp\glmcp-arma3-server.exe`.
+- **Command**: the full path to `glmcp-arma3-server.exe` in the Mod's folder ([step 1](#1-get-the-pieces)), e.g. `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe`.
 - **Arguments**: `--instance local=127.0.0.1:9500`, plus any other [MCP server options](#mcp-server-options).
 - **Transport**: stdio.
 
@@ -123,7 +129,7 @@ Most MCP clients take it in a JSON file shaped like this (the usual shape; check
 {
   "mcpServers": {
     "arma3": {
-      "command": "C:\\Tools\\glmcp\\glmcp-arma3-server.exe",
+      "command": "C:\\Program Files (x86)\\Steam\\steamapps\\workshop\\content\\107410\\<publishedid>\\glmcp-arma3-server.exe",
       "args": ["--instance", "local=127.0.0.1:9500"]
     }
   }
@@ -159,12 +165,12 @@ From there, ask for whatever you need: *"Place a squad of NATO riflemen near the
 
 ### Updating
 
-The two pieces update separately:
+The MCP server is inside the Mod, so one update brings both pieces. The path stays the same, so there is no need to register it again. Your `glmcp.toml` in the game directory is untouched.
 
-- **The Mod**: Workshop updates it on its own. With the zip, replace the `@glmcp` folder (your `glmcp.toml` in the game directory is untouched).
-- **The MCP server**: download the new `glmcp-arma3-server.exe` from the [latest Release](https://github.com/k4l3b/gl-arma3-mcp/releases/latest) and replace the old one, with Claude Code closed. Same folder, so no need to register it again.
+- **Workshop**: Steam updates the Mod on its own. Let it update with **Claude Code and Arma 3 closed**: while Claude Code runs the MCP server, or the game has loaded `glmcp_x64.dll`, Windows won't let Steam replace that file. Steam then shows **"content file locked"** for the download and tries again later. Close Claude Code and the game, and the update goes through (in Steam's *Downloads* page you can resume it at once).
+- **Release zip**: close Claude Code and the game, then replace the whole `@glmcp` folder with the new one.
 
-They need not have the same version. When they can't work together, every tool fails with a message saying which one to update (see [rejected by game](#rejected-by-game-update-the-mod-or-the-mcp-server)).
+When the game and the MCP server can't work together (for example an MCP client still registered with an older copy, or a Dedicated server on another version), every tool fails with a message saying which one to update (see [rejected by game](#rejected-by-game-update-the-mod-or-the-mcp-server)).
 
 ## Extended options
 
@@ -229,7 +235,7 @@ The Mod only listens while a mission runs, so a server nobody has joined needs a
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501
 ```
 
 Claude then picks the `server` instance for server-side code. When your game joins that server, the game itself stops running Claude's code: a client joined to a server never does (see [nothing runs while joined](#nothing-runs-while-im-joined-to-a-server)). Use the `server` instance.
@@ -240,7 +246,7 @@ Keep `bind = "127.0.0.1"` on the server, set a `token` in its `glmcp.toml`, and 
 
 ```powershell
 ssh -N -L 9501:127.0.0.1:9501 user@server
-claude mcp add arma3 -- C:\Tools\glmcp\glmcp-arma3-server.exe --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
 
 The tunnel must stay open while you work. The server machine needs an SSH server (Windows has OpenSSH Server as an optional feature). `GLMCP_TOKEN` holds the server's token; set it up as described next.
@@ -290,7 +296,11 @@ If it says **"connection closed by game"** every time while the game is up, chec
 
 The game refused the request; the text after `rejected by game:` says why:
 
-- **"... update the Mod" or "... update the MCP server"**: the two are too far apart in version to work together (they speak a different protocol). Update the one it names; see [Updating](#updating). `get_game_info` shows both versions when they do connect.
+- **"... update the Mod" or "... update the MCP server"**: the two are too far apart in version to work together (they speak a different protocol). Both ship in the Mod, so this usually means one of them is an old copy:
+  - **"update the MCP server"**: your MCP client still starts an old `glmcp-arma3-server.exe`. Run `claude mcp get arma3` to see its path; it must be the one inside the up-to-date Mod ([step 1](#1-get-the-pieces)). If not, register again with that path.
+  - **"update the Mod"**: the game runs an older Mod. On Workshop, let Steam finish its update with Claude Code and the game closed ([Updating](#updating)); with the zip, replace `@glmcp`. On a Dedicated server or another PC, update the Mod there.
+
+  `get_game_info` shows both versions when they do connect.
 - **"unauthorized"**: see [below](#unauthorized).
 - **"game too old"**: see [below](#game-too-old).
 
