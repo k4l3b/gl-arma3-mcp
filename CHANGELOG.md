@@ -4,6 +4,8 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+## 0.1.0-rc.6 - 2026-12-14
+
 ### Changed
 
 - The MCP server (`glmcp-arma3-server.exe`) now ships inside `@glmcp`, next to `glmcp_x64.dll`, so a Steam Workshop subscription is the whole install and Steam updates the Mod and the MCP server together. The Release zip carries it only there, no longer at its root. Register it again by its path inside the Mod (see the user guide's "Get the pieces"), and restart Claude Code and the game after Steam updates the Mod.
