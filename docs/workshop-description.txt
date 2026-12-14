@@ -17,7 +17,7 @@ After Steam updates this Mod, restart Claude Code and the game: what is already 
 [*][b]No Logs off[/b] in the Launcher's Parameters: Claude reads script errors from the game's log.
 [*][b]No Pause on[/b]: without it the game pauses whenever you switch to Claude Code, and Claude's code that waits (sleep) times out.
 [*][b]BattlEye off[/b]: the Extension is not whitelisted.
-[*]The Mod does nothing until you create a [i]glmcp.toml[/i] file (copy [i]glmcp.example.toml[/i] from the Mod folder into the game directory).
+[*]The Mod does nothing until you create a [i]glmcp.toml[/i] file (copy [i]glmcp.example.toml[/i] from the Mod's folder, [i]steamapps\workshop\content\107410\[/i] and this item's id in your Steam library, into the game directory).
 [/list]
 
 [b]Setup guide (install, configuration, troubleshooting):[/b] [url=https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md]github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md[/url]
