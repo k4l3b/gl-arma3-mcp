@@ -12,7 +12,7 @@
 ## Consequences
 
 - The Workshop item holds an `.exe`. The Arma 3 Publisher accepts it and tags the item "Content Review", which `@glmcp` already gets for the DLL.
-- Windows refuses to overwrite a running exe, so a Steam update while the MCP client runs the MCP server fails with "content file locked" and is retried later, the same as for the DLL while the game runs. Users update with Claude Code and Arma closed.
+- Windows refuses to overwrite a running exe but lets it be renamed. Steam moves the running exe into `steamapps\workshop\temp\107410\<publishedid>\`, puts the new one in place, and reports the update as done (seen on a hidden test item, 2026-12-14, issue #130). The running MCP server keeps the old version until the MCP client starts it again, so users restart Claude Code (and the game) after an update. Until they do, a Protocol version bump shows up as "update the MCP server" even though the registered path is right. The DLL's case, the update arriving while the game has it loaded, was not tested.
 - A PC with Claude Code but no Arma (remote access) takes the exe from `@glmcp\` in the Release zip.
 - ADR-0002 is unaffected: the exe opens no socket and does nothing until the MCP client starts it.
 - Signing the exe (Authenticode) stays out of scope; antivirus sees the same unsigned exe as the GitHub download.
