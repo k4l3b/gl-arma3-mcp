@@ -1,6 +1,6 @@
 # Security policy
 
-GravisLudum Arma 3 MCP runs code inside a live Arma 3 game: the Mod opens a TCP port (9500 for a Game client, 9501 for a Dedicated server) that accepts SQF from the MCP server. A flaw in it can matter beyond your own PC, so please report one privately.
+GravisLudum Arma 3 MCP runs code inside a live Arma 3 game: the Mod's Extension opens a TCP port (9500 for a Game client, 9501 for a Dedicated server) that accepts SQF from the MCP server. A flaw in it can matter beyond your own PC, so please report one privately.
 
 ## Reporting a vulnerability
 
