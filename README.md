@@ -45,6 +45,8 @@ Both images are hand-written SVG: edit the text in them directly, and keep them 
 Produces:
 - the mod in `.hemttout\build\` (copy or rename it to `@glmcp` wherever you like), with `docs/user-guide.md` as its `README.md` and the MCP server as `glmcp-arma3-server.exe` next to `glmcp_x64.dll` (`build.ps1` copies it from `target\release\` for HEMTT to include).
 
+The release build maps the build machine's folders (user folder, cargo registry, toolchain, this clone) to neutral prefixes (`remap-paths.ps1`), so the binaries don't carry them; `release.ps1` refuses a binary that does.
+
 Then follow the [user guide](docs/user-guide.md) from "Set up Arma 3", registering the `glmcp-arma3-server.exe` in that folder.
 
 ## Checks before committing
@@ -69,5 +71,9 @@ Releases: [docs/releasing.md](docs/releasing.md). Changes users can see go under
 ## License
 
 MIT, code and art: [LICENSE](LICENSE) ([ADR-0010](docs/adr/0010-mit-for-code-and-art.md)), except the Steam logo in the Website page's Workshop button, which is Valve's ([art/README.md](art/README.md)). Releases also ship `THIRD-PARTY-NOTICES.md`, the licences of the Rust crates built into the DLL and the exe.
+
+The agent skills in `.agents/skills/` are vendored from other projects: their licences are in [.agents/THIRD-PARTY-NOTICES.md](.agents/THIRD-PARTY-NOTICES.md).
+
+Security issues: report them privately, as in [SECURITY.md](SECURITY.md).
 
 Scope: [docs/scope.md](docs/scope.md) · Vocabulary: [GLOSSARY.md](GLOSSARY.md) · Decisions: [docs/adr/](docs/adr/) · Open work: [GitHub issues](https://github.com/k4l3b/gl-arma3-mcp/issues)

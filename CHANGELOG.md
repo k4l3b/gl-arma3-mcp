@@ -4,8 +4,13 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Added
+
+- A security policy, [SECURITY.md](https://github.com/k4l3b/gl-arma3-mcp/blob/main/SECURITY.md): how to report a vulnerability privately, through GitHub's private vulnerability reporting.
+
 ### Changed
 
+- The Extension (`glmcp_x64.dll`) and the MCP server no longer contain folder paths from the machine that built them (panic messages named its user folder).
 - The user guide gives the Mod's exact Workshop folder, `steamapps\workshop\content\107410\3856204598`, so its `claude mcp add` commands work as written on Steam's default library. With another library, change the start of the path; with the zip, use your `@glmcp` folder.
 
 ## 0.1.0-rc.6 - 2026-12-14

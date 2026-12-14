@@ -2,7 +2,7 @@
 // namespace and could overwrite a global.
 
 // Max bytes per `callExtension` argument Chunk (Addon -> Extension). Measured in beta 08 (Arma 3 2.22, see
-// .scratch/beta/issues/08-measure-chunk-limits.md): arguments up to 1 MB arrive intact, and a 64 KB argument
+// issue #69): arguments up to 1 MB arrive intact, and a 64 KB argument
 // costs about 0.24 ms on the game thread. The size is half the limit capped at 64 KB, so the cost of each
 // call stays bounded. The other direction has its own size, MAX_CALLBACK_CHUNK in
 // crates/glmcp-arma3-extension/src/chunks.rs.

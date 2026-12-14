@@ -17,8 +17,15 @@
 /logo_over_ca.paa
 /picture_ca.paa
 
-# Local tooling (skills are symlinked from .agents/skills)
-/.claude/skills/
+# Local tooling: Claude Code's per-clone state (settings.local.json, worktrees, ...); the skills in
+# .claude/skills/ are symlinks to .agents/skills
+/.claude/
 
 # MCP server copy registered in this repo's Claude Code session, and its logs
 /.mcp-live/
+
+# Local secrets, logs and debug symbols
+.env
+.env.*
+*.log
+*.pdb
