@@ -22,8 +22,8 @@ Both images are hand-written SVG: edit the text in them directly, and keep them 
 
 | Piece | What it is |
 |---|---|
-| `@glmcp` (mod) | PBO with the SQF addon + `glmcp_x64.dll` (Rust extension) |
-| `glmcp-arma3-server.exe` | MCP server that an MCP client (e.g. Claude Code) launches over stdio |
+| `@glmcp` (mod) | PBO with the SQF addon + `glmcp_x64.dll` (Rust extension) + `glmcp-arma3-server.exe` (ADR-0013) |
+| `glmcp-arma3-server.exe` | MCP server that an MCP client (e.g. Claude Code) launches over stdio; ships inside `@glmcp` |
 
 | Crate | Builds |
 |---|---|
@@ -43,10 +43,9 @@ Both images are hand-written SVG: edit the text in them directly, and keep them 
 ```
 
 Produces:
-- the mod in `.hemttout\build\` (copy or rename it to `@glmcp` wherever you like), with `docs/user-guide.md` as its `README.md`;
-- the MCP server in `target\release\glmcp-arma3-server.exe`.
+- the mod in `.hemttout\build\` (copy or rename it to `@glmcp` wherever you like), with `docs/user-guide.md` as its `README.md` and the MCP server as `glmcp-arma3-server.exe` next to `glmcp_x64.dll` (`build.ps1` copies it from `target\release\` for HEMTT to include).
 
-Then follow the [user guide](docs/user-guide.md) from "Set up Arma 3", using `target\release` as the MCP server's folder.
+Then follow the [user guide](docs/user-guide.md) from "Set up Arma 3", registering the `glmcp-arma3-server.exe` in that folder.
 
 ## Checks before committing
 

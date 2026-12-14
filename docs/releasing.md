@@ -52,7 +52,7 @@ Every patch goes through a Release candidate too. `patch` runs from `main` when 
 1. Refuse unless the tree is clean, the branch is `main` or `release/x.y`, and it is up to date with `origin`.
 2. Refuse unless the version is `x.y.z` or `x.y.z-rc.N` and higher than the last tag (on `release/x.y`, the last `x.y.*` tag). For a final, refuse unless its last RC exists and HEAD is identical to it.
 3. Set the version in `Cargo.toml`, `Cargo.lock` and `.hemtt/project.toml`. In `CHANGELOG.md`, a Release candidate turns `## Unreleased` into `## <version> - <date>` (refused if it is empty); a final merges the sections of its RCs into one `## <version> - <date>` that replaces them (each RC's notes stay on its GitHub pre-release).
-4. Run `check.ps1`, then `build.ps1` after cleaning the workspace crates from `target/release` (so no stale exe or DLL ships). Then build the signed Mod with `hemtt release --no-archive` into `.hemttout/release/`, which HEMTT empties first: the same build (SQF linter, `z\glmcp` prefix), signed with a new key that is never saved, named as in ADR-0012 (`glmcp_x.y.z.0` for a final, `glmcp_rcN_x.y.z.0` for a Release candidate, whose `[signing] authority` is set in `.hemtt/project.toml` for this build only). Refuse unless `keys/` holds exactly that `.bikey`, every PBO has its `.bisign`, `hemtt utils verify` passes on them, no private key file is in the output, and the exe and the DLL report the version. `build.ps1` on its own stays unsigned. Generate `THIRD-PARTY-NOTICES.md` with `cargo about` (from `Cargo.lock` and `about.toml`); build `.hemttout/release/glmcp-<version>.zip`.
+4. Run `check.ps1`, then `build.ps1` after cleaning the workspace crates from `target/release` (so no stale exe or DLL ships). Then build the signed Mod with `hemtt release --no-archive` into `.hemttout/release/`, which HEMTT empties first: the same build (SQF linter, `z\glmcp` prefix), signed with a new key that is never saved, named as in ADR-0012 (`glmcp_x.y.z.0` for a final, `glmcp_rcN_x.y.z.0` for a Release candidate, whose `[signing] authority` is set in `.hemtt/project.toml` for this build only). Refuse unless `keys/` holds exactly that `.bikey`, every PBO has its `.bisign`, `hemtt utils verify` passes on them, no private key file is in the output, and the exe and the DLL in `.hemttout/release/` report the version. The staged `@glmcp` must hold the exe, and the zip root must not. `build.ps1` on its own stays unsigned. Generate `THIRD-PARTY-NOTICES.md` with `cargo about` (from `Cargo.lock` and `about.toml`); build `.hemttout/release/glmcp-<version>.zip`.
 5. Commit `Release <version>`, create the annotated tag `v<version>`, push both.
 6. `gh release create v<version>` with the zip and that changelog section as notes; `--prerelease` for a Release candidate.
 
@@ -64,11 +64,11 @@ glmcp-<version>.zip
 ├── CHANGELOG.md           (the whole file, as rewritten for this version)
 ├── LICENSE
 ├── THIRD-PARTY-NOTICES.md
-├── glmcp-arma3-server.exe
 └── @glmcp/
     ├── addons/glmcp_main.pbo, glmcp_main.pbo.<key>.bisign
     ├── keys/<key>.bikey   (<key>: glmcp_x.y.z.0, or glmcp_rcN_x.y.z.0 for a Release candidate; ADR-0012)
     ├── glmcp_x64.dll
+    ├── glmcp-arma3-server.exe   (the MCP server: only here, never at the zip root; ADR-0013)
     ├── glmcp.example.toml
     ├── mod.cpp            (name, author, logos and Website link for the Launcher and menus)
     ├── logo_ca.paa, logo_over_ca.paa, picture_ca.paa
@@ -83,16 +83,16 @@ Published Releases and Release candidates are never deleted or re-uploaded: that
 ## Where each Release goes
 
 - **Release candidates**: GitHub only, as pre-releases. Community testers download the zip.
-- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The Workshop description links to the GitHub Release for the MCP server (`https://github.com/k4l3b/gl-arma3-mcp/releases/latest`).
+- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The MCP server is inside `@glmcp` (ADR-0013), so a Workshop subscription is the whole install and Steam updates both pieces together; the Workshop description sends no one to GitHub for it.
 
-Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, with `art/workshop.png` as the preview image, `docs/workshop-description.txt` as the description (Steam BBCode; update it first if the user guide's "What it is" changed), and paste that version's `CHANGELOG.md` section as the change notes.
+Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, with `art/workshop.png` as the preview image, `docs/workshop-description.txt` as the description (Steam BBCode; update it first if the user guide's "What it is" changed), and paste that version's `CHANGELOG.md` section as the change notes. The Publisher can hang after uploading, as if it never finished: reopen it, and it shows the item as uploaded. Steam's `logs\workshop_log.txt` says "Upload finished for workshop item <id> : OK" when it worked. A hang can also leave `meta.cpp` unwritten or with `publishedid = 0`; the id is then the `id=` at the end of the item's Workshop page address.
 
 The Website page (<https://gravisludum.net.ar/gravisludum-arma-3-mcp/>) is also updated by hand, at final Releases only, never for a Release candidate. Its text is `docs/website-page.md`: when the user guide's "What it is" or "Install and configure" changes, update that file too. To publish it, open the page in the WordPress Block editor, select all of its content and delete it, then paste the file's Markdown into the empty block, and WordPress turns it into blocks. `art/README.md` lists the images the page uses.
 
 The file holds three placeholders until the first Workshop upload of `0.1.0` final. At that upload, once, after committing the Publisher's `meta.cpp`:
 
 1. Upload `art/workshop.png` and `art/website-workshop.png` to the WordPress Media Library.
-2. In `docs/website-page.md`, replace `BANNER_URL` and `WORKSHOP_BUTTON_URL` with those two images' URLs, and `PUBLISHEDID` with the `publishedid` from `meta.cpp`. Commit that on a work branch.
+2. In `docs/website-page.md`, replace `BANNER_URL` and `WORKSHOP_BUTTON_URL` with those two images' URLs, and `PUBLISHEDID` with the `publishedid` from `meta.cpp` (or from the Workshop page address, if `meta.cpp` holds `0`). Commit that on a work branch.
 3. Paste the page as above. Before that, the page keeps its "Coming soon" stub: the repo is private and `releases/latest` has no final Release to point at. Once done, delete this paragraph and the list above.
 
 ## Tester reports
