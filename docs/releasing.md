@@ -83,17 +83,19 @@ Published Releases and Release candidates are never deleted or re-uploaded: that
 ## Where each Release goes
 
 - **Release candidates**: GitHub only, as pre-releases. Community testers download the zip.
-- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so it only ever gets finals. The MCP server is inside `@glmcp` (ADR-0013), so a Workshop subscription is the whole install and Steam updates both pieces together; the Workshop description sends no one to GitHub for it.
+- **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so only finals are ever Public on it (the one Hidden Release candidate is below). The MCP server is inside `@glmcp` (ADR-0013), so a Workshop subscription is the whole install and Steam updates both pieces together; the Workshop description sends no one to GitHub for it.
 
-Workshop upload is manual: publish the `@glmcp` folder from the final zip with the Arma 3 Tools Publisher, with `art/workshop.png` as the preview image, `docs/workshop-description.txt` as the description (Steam BBCode; update it first if the user guide's "What it is" changed), and paste that version's `CHANGELOG.md` section as the change notes. The Publisher can hang after uploading, as if it never finished: reopen it, and it shows the item as uploaded. Steam's `logs\workshop_log.txt` says "Upload finished for workshop item <id> : OK" when it worked. A hang can also leave `meta.cpp` unwritten or with `publishedid = 0`; the id is then the `id=` at the end of the item's Workshop page address.
+Workshop upload is manual, with the Arma 3 Tools Publisher: update the existing item, `3856204598` (choose it in the Publisher; never create a new item), with the `@glmcp` folder from the final zip, `art/workshop.png` as the preview image, `docs/workshop-description.txt` as the description (Steam BBCode; update it first if the user guide's "What it is" changed), and paste that version's `CHANGELOG.md` section as the change notes. The Publisher can hang after uploading, as if it never finished: reopen it, and it shows the item as uploaded. Steam's `logs\workshop_log.txt` says "Upload finished for workshop item <id> : OK" when it worked. A hang can also leave `meta.cpp` unwritten or with `publishedid = 0`; the id is then the `id=` at the end of the item's Workshop page address.
+
+The Workshop item was reserved once, before `0.1.0` final, so the docs could ship its real `publishedid` (#133): `0.1.0-rc.6`'s `@glmcp` was uploaded to a new item with visibility **Hidden**, and its id filled in the user guide, `docs/remote-access.md`, `docs/website-page.md` and `docs/workshop-description.txt`. Steam assigns the id on an item's first upload and never changes it. `0.1.0` final updates **that same item**, and only then is the item set to **Public**, so the public only ever sees a final. Every later final updates the same item too.
 
 The Website page (<https://gravisludum.net.ar/gravisludum-arma-3-mcp/>) is also updated by hand, at final Releases only, never for a Release candidate. Its text is `docs/website-page.md`: when the user guide's "What it is" or "Install and configure" changes, update that file too. To publish it, open the page in the WordPress Block editor, select all of its content and delete it, then paste the file's Markdown into the empty block, and WordPress turns it into blocks. `art/README.md` lists the images the page uses.
 
-The file holds three placeholders until the first Workshop upload of `0.1.0` final. At that upload, once, after committing the Publisher's `meta.cpp`:
+`docs/website-page.md` holds two placeholders until the first final Release, `0.1.0`. At that Release, once, after the Workshop update above:
 
 1. Upload `art/workshop.png` and `art/website-workshop.png` to the WordPress Media Library.
-2. In `docs/website-page.md`, replace `BANNER_URL` and `WORKSHOP_BUTTON_URL` with those two images' URLs, and `PUBLISHEDID` with the `publishedid` from `meta.cpp` (or from the Workshop page address, if `meta.cpp` holds `0`). Commit that on a work branch.
-3. Paste the page as above. Before that, the page keeps its "Coming soon" stub: the repo is private and `releases/latest` has no final Release to point at. Once done, delete this paragraph and the list above.
+2. In `docs/website-page.md`, replace `BANNER_URL` and `WORKSHOP_BUTTON_URL` with those two images' URLs. Commit that on a work branch.
+3. Paste the page as above, once the Workshop item is Public. Before that, the page keeps its "Coming soon" stub: the repo is private and `releases/latest` has no final Release to point at. Once done, delete this paragraph and the list above.
 
 ## Tester reports
 
