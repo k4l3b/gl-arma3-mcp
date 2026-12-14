@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Changed
+
+- The user guide gives the Mod's exact Workshop folder, `steamapps\workshop\content\107410\3856204598`, so its `claude mcp add` commands work as written on Steam's default library. With another library, change the start of the path; with the zip, use your `@glmcp` folder.
+
 ## 0.1.0-rc.6 - 2026-12-14
 
 ### Changed

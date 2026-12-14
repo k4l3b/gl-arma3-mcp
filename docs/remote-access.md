@@ -179,7 +179,7 @@ Put the server's `token` in the `GLMCP_TOKEN` environment variable, as described
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance 'server=127.0.0.1:9501,token=${GLMCP_TOKEN}'
 ```
 
 With another MCP client, register the same command and arguments as in the user guide's [Other MCP clients](user-guide.md#other-mcp-clients), with the `--instance` values above (no single quotes needed in a JSON file). Check whether your MCP client fills in `${GLMCP_TOKEN}` (see [Keeping the token out of your Claude Code config](user-guide.md#keeping-the-token-out-of-your-claude-code-config)).
@@ -209,7 +209,7 @@ ssh -N -o ServerAliveInterval=30 -L 19501:127.0.0.1:9501 user@server
 
 ```powershell
 claude mcp remove arma3
-claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501 --instance 'remote=127.0.0.1:19501,token=${GLMCP_TOKEN}'
+claude mcp add arma3 -- "C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\3856204598\glmcp-arma3-server.exe" --instance local=127.0.0.1:9500 --instance server=127.0.0.1:9501 --instance 'remote=127.0.0.1:19501,token=${GLMCP_TOKEN}'
 ```
 
 If your local server also has a `token`, give each one its own variable (e.g. `GLMCP_TOKEN_REMOTE` for this one). Run the checks of step 7 on `remote`.
