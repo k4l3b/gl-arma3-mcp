@@ -61,7 +61,7 @@ One MCP server can talk to your game and a Dedicated server at the same time. A 
 
 This guide doesn't cover installing your MCP client: follow the client's own documentation. For Claude Code, that is Anthropic's official guide: <https://code.claude.com/docs/en/setup>. Once it is installed, sign in once by running `claude` in a terminal.
 
-There is no separate download for the MCP server: it is `glmcp-arma3-server.exe` in the Mod's folder. You need that file's full path in [step 4](#4-register-the-mcp-server-in-claude-code):
+Where the Mod lands is **the Mod's folder**; the rest of this guide calls it that. There is no separate download for the MCP server: it is `glmcp-arma3-server.exe` in the Mod's folder, and you need that file's full path in [step 4](#4-register-the-mcp-server-in-claude-code). The Mod's folder is:
 
 - **Workshop**: Steam keeps the Mod in `<Steam library>\steamapps\workshop\content\107410\<publishedid>\`. With Steam's default library that is `C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>\`. `<publishedid>` is the number at the end of the Mod's Workshop page address (`...?id=<publishedid>`). To find the library, open Steam → right-click Arma 3 → *Manage* → *Browse local files*: that opens `<Steam library>\steamapps\common\Arma 3`, two folders below `steamapps`. The path stays the same across updates; it moves only if you move Arma 3 to another library. Use this folder, not the Launcher's `!Workshop` folder.
 - **Release zip**: the `@glmcp` folder where you put it, e.g. `C:\Arma3Mods\@glmcp\`.
@@ -85,7 +85,7 @@ Command-line equivalents are under [Launch parameters](#launch-parameters).
 For safety, the Mod does nothing and opens no port until it finds a file called `glmcp.toml`.
 
 1. Open the **game directory**, the folder holding `arma3_x64.exe` (Steam → right-click Arma 3 → *Manage* → *Browse local files*).
-2. Copy `glmcp.example.toml` from the Mod folder (`@glmcp`) into the game directory and rename the copy to `glmcp.toml`.
+2. Copy `glmcp.example.toml` from the Mod's folder ([step 1](#1-get-the-pieces): the `107410\<publishedid>` folder on Workshop, `@glmcp` with the zip) into the game directory and rename the copy to `glmcp.toml`.
 
 That's all: the defaults are right for one PC. Every setting is commented in the file and described under [`glmcp.toml` settings](#glmcptoml-settings).
 
@@ -213,7 +213,7 @@ If you start Arma 3 from a shortcut or script instead of the Launcher:
 
 | Launcher | Command line |
 |---|---|
-| Mods → GravisLudum Arma 3 MCP | `-mod=<path>\@glmcp` |
+| Mods → GravisLudum Arma 3 MCP | `-mod=<the Mod's folder>` ([step 1](#1-get-the-pieces)). If the path has spaces, quote the whole parameter: `"-mod=C:\Program Files (x86)\Steam\steamapps\workshop\content\107410\<publishedid>"` |
 | No Logs: off | leave out `-noLogs` |
 | No Pause: on | `-noPause` |
 | BattlEye: off | start `arma3_x64.exe`, not `arma3battleye.exe` |
@@ -228,8 +228,8 @@ Optional, both useful to Claude:
 The Mod only listens while a mission runs, so a server nobody has joined needs a mission that starts on its own:
 
 1. `server.cfg`: `persistent = 1;`, `BattlEye = 0;`, and a `class Missions` entry for your mission.
-2. A `glmcp.toml` in the server's game directory (or in its `@glmcp`). Defaults are fine: the server listens on port 9501.
-3. Start the server with `-autoInit`: `arma3server_x64.exe -mod=<path>\@glmcp -config=server.cfg -profiles=<folder> -autoInit`. `-autoInit` needs `persistent = 1`, and with it the mission's parameters always take their default values.
+2. A `glmcp.toml` in the server's game directory (or, with the zip, in its `@glmcp`). Defaults are fine: the server listens on port 9501.
+3. Start the server with `-autoInit`: `arma3server_x64.exe -mod=<the Mod's folder> -config=server.cfg -profiles=<folder> -autoInit`. Write the Mod's folder as under [Launch parameters](#launch-parameters). `-autoInit` needs `persistent = 1`, and with it the mission's parameters always take their default values.
 4. The server's RPT, in its `-profiles=` folder, shows `[GLMCP] ready -> ["listening:9501",0,0]`.
 5. Register both the game and the server (remove the old registration first):
 
@@ -267,10 +267,10 @@ For several games with different tokens, use one variable each (e.g. `GLMCP_TOKE
 
 ### For server admins: signature checks
 
-Every Release and Release candidate is signed with its own key, which ships in `@glmcp\keys\`. The key file is named after the version: `glmcp_0.2.0.0.bikey` for 0.2.0, `glmcp_rc1_0.2.0.0.bikey` for 0.2.0-rc.1.
+Every Release and Release candidate is signed with its own key, which ships in the `keys\` folder inside the Mod's folder ([step 1](#1-get-the-pieces)). The key file is named after the version: `glmcp_0.2.0.0.bikey` for 0.2.0, `glmcp_rc1_0.2.0.0.bikey` for 0.2.0-rc.1.
 
 - The key matters only on a server that runs with BattlEye off and checks signatures (`verifySignatures = 2;` in `server.cfg`), when players join with `@glmcp` loaded. A player with `@glmcp` loaded can't join a BattlEye server at all (see [BattlEye](#kicked-by-battleye-or-the-extension-doesnt-load)).
-- To admit it, copy the `.bikey` from `@glmcp\keys\` into the server's `keys\` folder.
+- To admit it, copy the `.bikey` from the Mod's `keys\` folder into the server's `keys\` folder.
 - Every Release, Release candidates included, has a different key. On an update, copy the new key; remove an old one to refuse players still on that version.
 - A Dedicated server that loads the Mod with `-serverMod` needs no key: signature checks apply only to what players load.
 - The key covers the Addon only, not the Extension (`glmcp_x64.dll`).
@@ -321,7 +321,7 @@ Your Arma 3 is older than this Mod supports (it lacks the script-error event the
 
 ### Warning: "Addon ... does not match Extension ...: reinstall the Mod"
 
-The files inside `@glmcp` come from different Releases (an interrupted update, or files copied by hand). Things still run, but reinstall the Mod: on Workshop, unsubscribe and subscribe again; with the zip, replace the whole `@glmcp` folder.
+The files in the Mod's folder come from different Releases (an interrupted update, or files copied by hand). Things still run, but reinstall the Mod: on Workshop, unsubscribe and subscribe again; with the zip, replace the whole `@glmcp` folder.
 
 ### `read_rpt` returns nothing useful, or a note about `-noLogs`
 

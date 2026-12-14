@@ -21,7 +21,7 @@ The SQF code packed in a PBO that receives Execs from the Extension and runs the
 _Avoid_: scripts, PBO (in prose)
 
 **Mod**:
-The distributable `@glmcp` folder: the Addon, the Extension and the MCP server binary (ADR-0013). The Addon and the Extension run inside Arma 3; the MCP server only ships in the folder and runs on the MCP client's PC.
+The distributable `@glmcp` folder (on Workshop, Steam names the folder after the item's `publishedid` instead): the Addon, the Extension and the MCP server binary (ADR-0013). The Addon and the Extension run inside Arma 3; the MCP server only ships in the folder and runs on the MCP client's PC.
 _Avoid_: package
 
 **Product**:
