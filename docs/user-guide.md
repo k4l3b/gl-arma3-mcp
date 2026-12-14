@@ -167,7 +167,7 @@ From there, ask for whatever you need: *"Place a squad of NATO riflemen near the
 
 The MCP server is inside the Mod, so one update brings both pieces. The path stays the same, so there is no need to register it again. Your `glmcp.toml` in the game directory is untouched.
 
-- **Workshop**: Steam updates the Mod on its own. Let it update with **Claude Code and Arma 3 closed**: while Claude Code runs the MCP server, or the game has loaded `glmcp_x64.dll`, Windows won't let Steam replace that file. Steam then shows **"content file locked"** for the download and tries again later. Close Claude Code and the game, and the update goes through (in Steam's *Downloads* page you can resume it at once).
+- **Workshop**: Steam updates the Mod on its own, usually when it starts or when you open the Arma 3 Launcher. It can do so while Claude Code is open, but **a running MCP server keeps running the old version**: Steam moves it aside and puts the new one in its place. So after an update, **restart Claude Code** (exit it and start `claude` again) and the game, so both run the new version.
 - **Release zip**: close Claude Code and the game, then replace the whole `@glmcp` folder with the new one.
 
 When the game and the MCP server can't work together (for example an MCP client still registered with an older copy, or a Dedicated server on another version), every tool fails with a message saying which one to update (see [rejected by game](#rejected-by-game-update-the-mod-or-the-mcp-server)).
@@ -297,8 +297,8 @@ If it says **"connection closed by game"** every time while the game is up, chec
 The game refused the request; the text after `rejected by game:` says why:
 
 - **"... update the Mod" or "... update the MCP server"**: the two are too far apart in version to work together (they speak a different protocol). Both ship in the Mod, so this usually means one of them is an old copy:
-  - **"update the MCP server"**: your MCP client still starts an old `glmcp-arma3-server.exe`. Run `claude mcp get arma3` to see its path; it must be the one inside the up-to-date Mod ([step 1](#1-get-the-pieces)). If not, register again with that path.
-  - **"update the Mod"**: the game runs an older Mod. On Workshop, let Steam finish its update with Claude Code and the game closed ([Updating](#updating)); with the zip, replace `@glmcp`. On a Dedicated server or another PC, update the Mod there.
+  - **"update the MCP server"**: the MCP server Claude Code is running is older than the game's Mod. If Steam updated the Mod while Claude Code was open, restart Claude Code ([Updating](#updating)). If that doesn't fix it, your MCP client starts an old copy: run `claude mcp get arma3` to see its path. It must be the one inside the up-to-date Mod ([step 1](#1-get-the-pieces)); if not, register again with that path.
+  - **"update the Mod"**: the game runs an older Mod. On Workshop, restart the game once Steam has updated the Mod ([Updating](#updating)); with the zip, replace `@glmcp`. On a Dedicated server or another PC, update the Mod there.
 
   `get_game_info` shows both versions when they do connect.
 - **"unauthorized"**: see [below](#unauthorized).
