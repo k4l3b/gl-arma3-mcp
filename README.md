@@ -16,8 +16,6 @@ One Exec, from the MCP client to the Addon and back:
 
 ![execute_sqf goes from the MCP client to the MCP server over stdio, to the Extension over TCP, to the Addon through ExtensionCallback; the Addon runs it with call or spawn and the result comes back through callExtension, the Extension and the MCP server](docs/img/exec-sequence.svg)
 
-Both images are hand-written SVG: edit the text in them directly, and keep them on their own dark background so they read the same in GitHub's light and dark themes. The user guide's "What it is" draws the same picture in plain text (it ships offline): change both together.
-
 ## Components
 
 | Piece | What it is |
