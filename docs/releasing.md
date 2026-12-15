@@ -71,6 +71,7 @@ glmcp-<version>.zip
     ├── glmcp-arma3-server.exe   (the MCP server: only here, never at the zip root; ADR-0013)
     ├── glmcp.example.toml
     ├── mod.cpp            (name, author, logos and Website link for the Launcher and menus)
+    ├── meta.cpp           (the Workshop item's publishedid, 3856204598; written by the Publisher)
     ├── logo_ca.paa, logo_over_ca.paa, picture_ca.paa
     ├── LICENSE
     ├── THIRD-PARTY-NOTICES.md
@@ -86,6 +87,8 @@ Published Releases and Release candidates are never deleted or re-uploaded: that
 - **Final Releases**: GitHub, and the `@glmcp` folder on Steam Workshop. Workshop keeps no history, so only finals are ever Public on it (the one Hidden Release candidate is below). The MCP server is inside `@glmcp` (ADR-0013), so a Workshop subscription is the whole install and Steam updates both pieces together; the Workshop description sends no one to GitHub for it.
 
 Workshop upload is manual, with the Arma 3 Tools Publisher: update the existing item, `3856204598` (choose it in the Publisher; never create a new item), with the `@glmcp` folder from the final zip, `art/workshop.png` as the preview image, `docs/workshop-description.txt` as the description (Steam BBCode; update it first if the user guide's "What it is" changed), and paste that version's `CHANGELOG.md` section as the change notes. The Publisher can hang after uploading, as if it never finished: reopen it, and it shows the item as uploaded. Steam's `logs\workshop_log.txt` says "Upload finished for workshop item <id> : OK" when it worked. A hang can also leave `meta.cpp` unwritten or with `publishedid = 0`; the id is then the `id=` at the end of the item's Workshop page address.
+
+`meta.cpp` at the repo root holds the item's `publishedid`; HEMTT copies it into every `@glmcp`, so the Launcher and the Publisher always see the same item. It was committed after `0.1.0` final's upload (#89). After each Workshop upload, compare the `meta.cpp` the Publisher left in the uploaded `@glmcp` with the repo's: if its `publishedid` is still `3856204598` and only `timestamp` changed, nothing needs committing; any other change goes in on a work branch. A `publishedid` other than `3856204598` means the upload went to a new item: stop and fix that in the Publisher, never commit it.
 
 The Workshop item was reserved once, before `0.1.0` final, so the docs could ship its real `publishedid` (#133): `0.1.0-rc.6`'s `@glmcp` was uploaded to a new item with visibility **Hidden**, and its id filled in the user guide, `docs/remote-access.md`, `docs/website-page.md` and `docs/workshop-description.txt`. Steam assigns the id on an item's first upload and never changes it. `0.1.0` final updates **that same item**, and only then is the item set to **Public**, so the public only ever sees a final. Every later final updates the same item too.
 
