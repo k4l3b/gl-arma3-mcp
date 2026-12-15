@@ -4,6 +4,8 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+## 0.1.0-rc.7 - 2026-12-15
+
 ### Added
 
 - A security policy, [SECURITY.md](https://github.com/k4l3b/gl-arma3-mcp/blob/main/SECURITY.md): how to report a vulnerability privately, through GitHub's private vulnerability reporting.
