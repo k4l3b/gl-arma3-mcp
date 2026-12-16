@@ -4,7 +4,7 @@ Let **Claude Code**, or another MCP client, run SQF in your live Arma 3 game (th
 
 > **Which AI apps:** it works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code, which this guide uses throughout; other MCP clients are reported to work by the community, but we can't offer much help with them. To register it in one, see [Other MCP clients](#other-mcp-clients).
 
-Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · This guide online: <https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md>
+Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Videos (tutorials and examples): <https://www.youtube.com/playlist?list=PLRiFDAt-JYjQ> · This guide online: <https://github.com/k4l3b/gl-arma3-mcp/blob/main/docs/user-guide.md>
 
 - [What it is](#what-it-is)
 - [Install and configure](#install-and-configure)
@@ -51,6 +51,8 @@ One MCP server can talk to your game and a Dedicated server at the same time. A 
 > **Security:** this lets a program run any code inside your game. By default it only accepts connections from your own PC (`127.0.0.1`). Never open its port to the network or the Internet. To reach another machine, use the SSH recipe under [Extended options](#another-machine-over-ssh).
 
 ## Install and configure
+
+Prefer to watch? The [installation tutorial](https://www.youtube.com/watch?v=IJnZpQN-xlk) on YouTube walks through these same steps.
 
 ### 1. Get the pieces
 

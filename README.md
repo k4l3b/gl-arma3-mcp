@@ -6,7 +6,7 @@ Bridge between an **MCP client** and **Arma 3**: Claude runs SQF code in the gam
 
 It works with any MCP client that can start a local (stdio) MCP server. It is developed and tested with Claude Code; other MCP clients are reported to work by the community, but we can't offer much help with them.
 
-Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Code: <https://github.com/k4l3b/gl-arma3-mcp>
+Website: <https://gravisludum.net.ar/gravisludum-arma-3-mcp/> · Videos: <https://www.youtube.com/playlist?list=PLRiFDAt-JYjQ> · Code: <https://github.com/k4l3b/gl-arma3-mcp>
 
 ## How it fits together
 

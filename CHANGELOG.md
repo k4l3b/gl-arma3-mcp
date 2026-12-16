@@ -4,6 +4,10 @@ Notable changes per Release, newest first. Format: [Keep a Changelog](https://ke
 
 ## Unreleased
 
+### Added
+
+- The README and the user guide link the project's [YouTube playlist](https://www.youtube.com/playlist?list=PLRiFDAt-JYjQ) of tutorials and examples, and the user guide's "Install and configure" links the [installation tutorial](https://www.youtube.com/watch?v=IJnZpQN-xlk).
+
 ## 0.1.0 - 2026-12-15
 
 ### Added
